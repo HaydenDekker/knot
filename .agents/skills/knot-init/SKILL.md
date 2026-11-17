@@ -4,7 +4,7 @@ description: "Initialise a Knot rig in the current directory. Detects if a rig e
 license: MIT
 metadata:
   author: Knot Team
-  version: "4.14.0"
+  version: "4.15.0"
   compatibility: "Knot 0.66.0+"
 ---
 
@@ -94,56 +94,23 @@ When asked to initialise a Knot rig:
    - Create `rig/profiles/` if it doesn't exist.
    - These directories are managed on disk — Knot auto-discovers them.
 
-4a. **Install Knot skills globally** (idempotent):
-    - Production layout: sub-skills go to `~/.agents/skills-library/`
-      (not auto-discovered; read on demand via the master's routing
-      table) and the master router goes to `~/.agents/skills/knot/`
-      (auto-discovered). Check both exist. Create them if missing.
-    - Copy the *contents* of each Knot sub-skill directory into
-      `~/.agents/skills-library/<skill>/` (the trailing `/.` is
-      required — copying onto an existing directory would nest it):
-      ```bash
-      for skill in knot-init knot-start knot-create knot-dispatch knot-inspect
-                    knot-manage knot-design knot-analyst knot-update
-                    knot-abstractions knot-visualise knot-template knot-software-factory knot-lint; do
-        mkdir -p ~/.agents/skills-library/$skill
-        cp -r .agents/skills/$skill/. ~/.agents/skills-library/$skill/
-      done
-      ```
-    - Copy the master router into the auto-discovered location:
-      ```bash
-      mkdir -p ~/.agents/skills/knot
-      cp -r .agents/skills/knot/. ~/.agents/skills/knot/
-      ```
-    - Also copy any non-SKILL.md files in skill directories
-      (e.g. `.agents/skills/knot-init/knot-glossary.md` →
-      `~/.agents/skills-library/knot-init/knot-glossary.md`).
-    - **Verify every copy succeeded** — `cp` can silently fail on
-      permissions or stale handles. After copying, diff each skill:
-      ```bash
-      for skill in knot-init knot-start knot-create knot-dispatch knot-inspect
-                    knot-manage knot-design knot-analyst knot-update
-                    knot-abstractions knot-visualise knot-template knot-software-factory knot-lint; do
-        diff .agents/skills/$skill/SKILL.md \
-             ~/.agents/skills-library/$skill/SKILL.md > /dev/null 2>&1 && \
-          echo "$skill: OK" || echo "$skill: FAILED"
-      done
-      diff .agents/skills/knot/SKILL.md \
-           ~/.agents/skills/knot/SKILL.md > /dev/null 2>&1 && \
-        echo "knot: OK" || echo "knot: FAILED"
-      ```
-    - If any skill reports FAILED, retry the copy for that skill.
-    - If the glossary exists in the project skill directory, verify
-      it too:
-      ```bash
-      if [ -f .agents/skills/knot-init/knot-glossary.md ]; then
-        cp .agents/skills/knot-init/knot-glossary.md \
-           ~/.agents/skills-library/knot-init/knot-glossary.md
-        diff .agents/skills/knot-init/knot-glossary.md \
-             ~/.agents/skills-library/knot-init/knot-glossary.md > /dev/null 2>&1 && \
-          echo "glossary: OK" || echo "glossary: FAILED"
-      fi
-      ```
+4a. **Install Knot skills globally**: from the Knot repository root,
+    run the deploy script:
+    ```bash
+    scripts/deploy-skills.sh --status   # dry run — what would change
+    scripts/deploy-skills.sh            # deploy
+    ```
+    The script is the whole deploy act: it globs the `knot*` skills
+    (no hand-maintained name list), copies whole directories
+    (companion files and the glossary travel with them), and prunes
+    knot-namespace skills the repo no longer ships. Verify with a
+    clean `--status` after deploying.
+    The host (`~/.agents/`) is a **deployment target, not a repo** —
+    direct edits there are dead ends. Layout: the master router lands
+    at `~/.agents/skills/knot/` (auto-discovered into the system
+    prompt); sub-skills land at `~/.agents/skills-library/<name>/`
+    (not auto-discovered; read on demand via the master's routing
+    table).
 
 4c. **Ensure the rig repository is healthy** (informational, idempotent):
    - Knot initialises `rig/.git` on startup (idempotent). The rig has
@@ -616,8 +583,9 @@ other skills manage the content.
 ## Global Skill Installation
 
 Knot skills are developed and tested at the project level
-(`.agents/skills/`) before being deployed to the production
-locations in the personal skills repository (`~/.agents/`):
+(`.agents/skills/`) before being deployed to the host
+(`~/.agents/`) — a **deployment target, not a repo**; direct edits
+there are dead ends:
 
 - Sub-skills → `~/.agents/skills-library/<skill>/` — **not**
   auto-discovered by pi; read on demand via the master's routing
@@ -627,38 +595,14 @@ locations in the personal skills repository (`~/.agents/`):
 
 Step 4a above handles this automatically during initialisation.
 
-To install skills manually (e.g. after updating a skill at project
-level):
+To deploy manually (e.g. after updating a skill at project level),
+run the repository's deploy script — it is the deploy act: globbed,
+whole-directory, and it prunes retired knot-namespace skills:
 
 ```bash
-# Sub-skills -> production library
-for skill in knot-init knot-start knot-create knot-dispatch knot-inspect
-              knot-manage knot-design knot-analyst knot-update
-              knot-abstractions knot-visualise knot-template knot-software-factory knot-lint; do
-  mkdir -p ~/.agents/skills-library/$skill
-  cp -r .agents/skills/$skill/. ~/.agents/skills-library/$skill/
-done
-# Copy any extra files (e.g. glossary)
-if [ -f .agents/skills/knot-init/knot-glossary.md ]; then
-  cp .agents/skills/knot-init/knot-glossary.md \
-     ~/.agents/skills-library/knot-init/knot-glossary.md
-fi
-# Master router -> auto-discovered location
-mkdir -p ~/.agents/skills/knot
-cp -r .agents/skills/knot/. ~/.agents/skills/knot/
+scripts/deploy-skills.sh --status    # dry run — what would change
+scripts/deploy-skills.sh             # deploy the working tree
+scripts/deploy-skills.sh --committed # deploy git HEAD instead
 ```
 
-Always verify after copying — `cp` can silently fail:
-
-```bash
-for skill in knot-init knot-start knot-create knot-dispatch knot-inspect
-              knot-manage knot-design knot-analyst knot-update
-              knot-abstractions knot-visualise knot-template knot-software-factory knot-lint; do
-  diff .agents/skills/$skill/SKILL.md \
-       ~/.agents/skills-library/$skill/SKILL.md > /dev/null 2>&1 && \
-    echo "$skill: OK" || echo "$skill: FAILED"
-done
-diff .agents/skills/knot/SKILL.md \
-     ~/.agents/skills/knot/SKILL.md > /dev/null 2>&1 && \
-  echo "knot: OK" || echo "knot: FAILED"
-```
+Verification is a clean `--status` after deploying.

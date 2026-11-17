@@ -52,69 +52,31 @@ cargo install --path .
 
 ### Skill Installation
 
-Knot skills are developed at the project level (`.agents/skills/`) and
-deployed to the personal skills repository (`~/.agents/`) for use by
-other projects. The production layout has two locations:
-
-- `~/.agents/skills/` — **master (router) skills only**. These are the
-  only skills pi auto-discovers into the system prompt.
-- `~/.agents/skills-library/` — **sub-skills**. Not auto-discovered;
-  read on demand via the master's routing table or explicitly with
-  `pi --skill <path>`.
-
-After updating a skill at project level, deploy it:
+Knot skills are developed at the project level (`.agents/skills/` —
+tracked here, the home of the Knot skills) and deployed with the
+deploy script:
 
 ```bash
-# Sub-skills -> production library
-for skill in knot-init knot-start knot-create knot-dispatch knot-inspect
-              knot-manage knot-visualise knot-design knot-analyst knot-update
-              knot-abstractions knot-software-factory knot-template; do
-  mkdir -p ~/.agents/skills-library/$skill
-  cp -r .agents/skills/$skill/. ~/.agents/skills-library/$skill/
-done
-# (knot-template's whole-dir copy carries its four companion files —
-#  knot-tie-off-contract.md / knot-event-contract.md (the hard-coded
-#  core references, source of the binary's compiled-in cores) +
-#  knot-tie-off-content.md / knot-event-content.md (the two default
-#  overridable documents))
-# Copy non-SKILL.md files (e.g. glossary)
-if [ -f .agents/skills/knot-init/knot-glossary.md ]; then
-  cp .agents/skills/knot-init/knot-glossary.md \
-     ~/.agents/skills-library/knot-init/knot-glossary.md
-fi
-# Master router -> auto-discovered skills dir
-mkdir -p ~/.agents/skills/knot
-cp -r .agents/skills/knot/. ~/.agents/skills/knot/
+scripts/deploy-skills.sh             # deploy the working tree
+scripts/deploy-skills.sh --status    # dry run — what would change
+scripts/deploy-skills.sh --committed # deploy git HEAD instead
 ```
 
-**Always verify after copying** — `cp` can silently fail:
+The script is the **deploy act**: it globs the `knot*` skills (no
+hand-maintained name list), copies whole directories (companion files
+and glossaries travel with them), and prunes knot-namespace skills the
+repo no longer ships. Verification is a clean `--status` after
+deploying — no document restates the loop.
 
-```bash
-for skill in knot-init knot-start knot-create knot-dispatch knot-inspect
-              knot-manage knot-visualise knot-design knot-analyst knot-update
-              knot-abstractions knot-software-factory knot-template; do
-  diff .agents/skills/$skill/SKILL.md \
-       ~/.agents/skills-library/$skill/SKILL.md > /dev/null 2>&1 && \
-    echo "$skill: OK" || echo "$skill: FAILED"
-done
-# knot-template's companion files (the source of the binary's
-# hard-coded instruction defaults — verify them all)
-for f in knot-tie-off-contract.md knot-event-contract.md \
-         knot-tie-off-content.md knot-event-content.md; do
-  diff .agents/skills/knot-template/$f ~/.agents/skills-library/knot-template/$f \
-    > /dev/null 2>&1 && echo "knot-template/$f: OK" || echo "knot-template/$f: FAILED"
-done
-diff .agents/skills/knot/SKILL.md \
-     ~/.agents/skills/knot/SKILL.md > /dev/null 2>&1 && \
-  echo "knot: OK" || echo "knot: FAILED"
-```
+The host (`~/.agents/`) is a **deployment target, not a repo** —
+direct edits there are dead ends. Layout: the `knot` master router
+lands at `~/.agents/skills/` (the only Knot skill pi auto-discovers
+into the system prompt); every other sub-skill lands at
+`~/.agents/skills-library/<name>/` (not auto-discovered; read on demand
+via the router's routing table or explicitly with `pi --skill <path>`).
 
-The project-level master (`.agents/skills/knot/`) is maintained as a
-byte-identical copy of the production master, so deploying is a plain
-copy plus diff verification.
-
-The `knot-init` skill also performs this installation automatically
-(step 4a) when initialising a rig.
+The `knot-init` skill performs the same deploy automatically (step 4a)
+when initialising a rig.
 
 ## Agent Skills
 
@@ -125,23 +87,10 @@ This project maintains agent skills in `.agents/skills/`. Pi discovers these as 
 > `project/plans/user-documentation-skill-first.md`): each doc step
 > names the ask and the skill — it never restates skill procedure. No
 > skill deploy loops, frontmatter field tables, or error-handling
-> tables in `docs/` — the skill-deployment section above is the
-> single canonical copy of the deploy/verify loop, and the knot/
-> profile format reference lives in `knot-create`. The `knot-lint`
-> K6 docs-drift check family flags copies.
-
-### Production skill locations (`~/.agents/`)
-
-Deployed skills live in the personal skills repository at `~/.agents/`:
-
-- `~/.agents/skills/<name>/` — master (router) skills; the **only**
-  skills auto-discovered by pi into the system prompt.
-- `~/.agents/skills-library/<name>/` — sub-skills; **not**
-  auto-discovered. They are read on demand via the master's routing
-  table or explicitly with `pi --skill <path>`.
-
-To deploy a change, copy the project-level skill into its matching
-production location (see Skill Installation above).
+> tables in `docs/` — the deploy act is `scripts/deploy-skills.sh`
+> (see Skill Installation above; no document restates it), and the
+> knot/profile format reference lives in `knot-create`. The
+> `knot-lint` K6 docs-drift check family flags copies.
 
 ### Knot Skills
 
@@ -171,19 +120,10 @@ production location (see Skill Installation above).
 
 ### Workflow
 
-Skills are developed and tested at the project level (`.agents/skills/`) before being deployed to their production locations in `~/.agents/` for use by other projects. To publish a sub-skill:
-
-```bash
-mkdir -p ~/.agents/skills-library/<skill-name>
-cp -r .agents/skills/<skill-name>/. ~/.agents/skills-library/<skill-name>/
-```
-
-To publish the master router:
-
-```bash
-mkdir -p ~/.agents/skills/knot
-cp -r .agents/skills/knot/. ~/.agents/skills/knot/
-```
+Skills are developed and tested at the project level
+(`.agents/skills/`) before being deployed for use by other projects.
+Publishing is always `scripts/deploy-skills.sh` (see Skill
+Installation above) — never a hand-written copy loop.
 
 ## Knot Glossary
 
