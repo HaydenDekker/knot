@@ -17,15 +17,22 @@ pub enum RigDiscovery {
     /// Two or more `*-rig` directories found.
     /// Paths are sorted alphabetically for deterministic output.
     Multiple(Vec<PathBuf>),
-    /// Explicit rig name was provided.
-    /// Path is `directory/explicit_name`.
+    /// Explicit rig name was provided and `directory/explicit_name`
+    /// exists. Path is `directory/explicit_name`.
     Named(PathBuf),
+    /// Explicit rig name was provided but `directory/explicit_name`
+    /// does not exist. A rig name must match an existing directory —
+    /// creation is `knot init`'s act (plan 106). The path that was
+    /// looked for is carried for the error message.
+    NamedMissing(PathBuf),
 }
 
 /// Scan `directory` for `*-rig` subdirectories.
 ///
-/// If `explicit_name` is `Some(name)`, returns `RigDiscovery::Named`
-/// with the path `directory/name` (regardless of what `*-rig` dirs exist).
+/// If `explicit_name` is `Some(name)`, resolves `directory/name`:
+/// `RigDiscovery::Named` when that directory exists, otherwise
+/// `RigDiscovery::NamedMissing` (plan 106 — the name is no longer a
+/// blind join; a miss must be refused, never bootstrapped).
 ///
 /// If `explicit_name` is `None`, scans the directory and returns:
 /// - `RigDiscovery::None` — zero matches
@@ -36,7 +43,12 @@ pub fn discover_rigs(
     explicit_name: Option<&str>,
 ) -> RigDiscovery {
     if let Some(name) = explicit_name {
-        return RigDiscovery::Named(directory.join(name));
+        let path = directory.join(name);
+        return if path.is_dir() {
+            RigDiscovery::Named(path)
+        } else {
+            RigDiscovery::NamedMissing(path)
+        };
     }
 
     let mut rigs: Vec<PathBuf> = Vec::new();

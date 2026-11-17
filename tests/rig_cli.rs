@@ -100,10 +100,10 @@ impl Drop for KnotProcess {
     }
 }
 
-// ── Multiple rigs, no args → error ─────────────────────────────────────────
+// ── Multiple rigs, nameless start → error─────────────────────────────────────────
 
 #[test]
-fn cli_multiple_rigs_no_args_exits_with_error() {
+fn cli_multiple_rigs_nameless_start_exits_with_error() {
     let tmp = tempfile::tempdir().unwrap();
     let cwd = tmp.path();
 
@@ -113,6 +113,7 @@ fn cli_multiple_rigs_no_args_exits_with_error() {
 
     let output = Command::new(binary_path())
         .current_dir(cwd)
+        .args(["start"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
@@ -137,10 +138,10 @@ fn cli_multiple_rigs_no_args_exits_with_error() {
     );
 }
 
-// ── Single rig, no args → process stays alive ─────────────────────────────
+// ── Single rig, `knot start` → process stays alive─────────────────────────────
 
 #[test]
-fn cli_single_rig_no_args_starts() {
+fn cli_single_rig_start_starts() {
     let tmp = tempfile::tempdir().unwrap();
     let cwd = tmp.path();
 
@@ -149,7 +150,7 @@ fn cli_single_rig_no_args_starts() {
     fs::create_dir_all(&rig).unwrap();
     write_fast_profile(&rig);
 
-    let mut knot = KnotProcess::spawn(cwd, &[]);
+    let mut knot = KnotProcess::spawn(cwd, &["start"]);
 
     // Wait for the process to start
     thread::sleep(Duration::from_secs(2));
@@ -286,43 +287,128 @@ fn cli_share_nonexistent_rig_exits_with_error() {
     );
 }
 
-// ── Named rig that doesn't exist → auto-created on startup ────────────────
+// ── Plan 106: launches refuse missing rigs and touch nothing ────────────────
 
 #[test]
-fn cli_named_rig_does_not_exist_creates_it() {
+/// The ISSUE-003 incident, frozen: a typo'd positional must exit
+/// non-zero with nothing written — no rig dir, no git repo, no
+/// tie-offs tree, no service.
+#[test]
+fn cli_named_rig_missing_refuses_and_creates_nothing() {
     let tmp = tempfile::tempdir().unwrap();
     let cwd = tmp.path();
 
-    // Don't create any rig — let knot create it
-    let new_rig = cwd.join("new-rig");
+    let output = Command::new(binary_path())
+        .current_dir(cwd)
+        .args(["status"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("should execute knot binary");
+
     assert!(
-        !new_rig.exists(),
-        "rig should not exist before test"
+        !output.status.success(),
+        "expected non-zero exit, got: {}",
+        output.status
     );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("no rig"),
+        "stderr should name the miss, got: {stderr}"
+    );
+    assert!(
+        !cwd.join("status").exists(),
+        "rig directory must NOT be created"
+    );
+    assert!(
+        !cwd.join("tie-offs").exists(),
+        "tie-offs tree must NOT be created"
+    );
+}
 
-    let mut knot = KnotProcess::spawn(cwd, &["new-rig"]);
+#[test]
+fn cli_bare_knot_prints_help_and_touches_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cwd = tmp.path();
 
-    // Wait for the process to start
+    let output = Command::new(binary_path())
+        .current_dir(cwd)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("should execute knot binary");
+
+    assert!(
+        output.status.success(),
+        "bare `knot` is a question, not a mistake — expected exit 0"
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Usage:"),
+        "bare `knot` should print usage, got: {stdout}"
+    );
+    assert!(!cwd.join("rig").exists(), "must not create rig/");
+    assert!(!cwd.join("tie-offs").exists(), "must not create tie-offs/");
+}
+
+#[test]
+fn cli_nameless_start_with_no_rigs_errors_and_points_at_init() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cwd = tmp.path();
+
+    let output = Command::new(binary_path())
+        .current_dir(cwd)
+        .args(["start"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("should execute knot binary");
+
+    assert!(!output.status.success(), "expected non-zero exit");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("knot init"),
+        "stderr should point at `knot init`, got: {stderr}"
+    );
+    assert!(!cwd.join("rig").exists(), "start must not create rig/");
+}
+
+#[test]
+fn cli_start_falls_back_to_default_rig_dir() {
+    // `rig/` never matches the `*-rig` discovery glob; the nameless
+    // start keeps existing default-named rigs launchable.
+    let tmp = tempfile::tempdir().unwrap();
+    let cwd = tmp.path();
+    fs::create_dir_all(cwd.join("rig")).unwrap();
+
+    let mut knot = KnotProcess::spawn(cwd, &["start"]);
     thread::sleep(Duration::from_secs(2));
-
     let still_alive = knot.is_alive();
-
-    // Rig directory should have been created by run_startup
-    assert!(
-        new_rig.exists(),
-        "rig directory should have been created at {}",
-        new_rig.display()
-    );
-
     let output = knot.kill_and_wait();
     let stderr = String::from_utf8_lossy(&output.stderr);
 
     assert!(
         still_alive,
-        "server process should be running.\n\
-         still_alive={}, stderr: {}",
+        "nameless start should use the existing ./rig.\nstderr: {stderr}"
+    );
+}
+
+#[test]
+fn cli_named_existing_rig_positional_still_starts() {
+    // The accepted ergonomics: `knot <rig-name>` survives, validated.
+    let tmp = tempfile::tempdir().unwrap();
+    let cwd = tmp.path();
+    fs::create_dir_all(cwd.join("dev-rig")).unwrap();
+
+    let mut knot = KnotProcess::spawn(cwd, &["dev-rig"]);
+    thread::sleep(Duration::from_secs(2));
+    let still_alive = knot.is_alive();
+    let output = knot.kill_and_wait();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(
         still_alive,
-        stderr
+        "an existing named rig should start.\nstderr: {stderr}"
     );
 }
 
@@ -504,7 +590,9 @@ fn cli_startup_migrates_legacy_layout() {
     fs::write(rig.join(".rig-log"), "legacy\n").unwrap();
     fs::create_dir_all(rig.join("events")).unwrap();
 
-    let knot = KnotProcess::spawn(cwd, &[]);
+    // `knot start` — nameless, falling back to the existing ./rig
+    // (a bare `knot` is help since plan 106).
+    let knot = KnotProcess::spawn(cwd, &["start"]);
 
     // Give startup (migration, discovery, first state write) time
     thread::sleep(Duration::from_secs(2));

@@ -139,6 +139,22 @@ fn discover_rigs_explicit_name_returns_named() {
     }
 }
 
+#[test]
+fn discover_rigs_explicit_name_missing_returns_named_missing() {
+    // Plan 106: an explicit name is no longer a blind join — a miss
+    // must be distinguishable so the CLI can refuse instead of
+    // bootstrapping a rogue rig.
+    let tmp = tempfile::tempdir().unwrap();
+    make_rig_dir(tmp.path(), "dev-rig");
+    let result = discover_rigs(tmp.path(), Some("status"));
+    match result {
+        RigDiscovery::NamedMissing(path) => {
+            assert_eq!(path.file_name().unwrap(), "status");
+        }
+        other => panic!("expected NamedMissing, got {other:?}"),
+    }
+}
+
 // ── Non-rig directories ignored ───────────────────────────────────────────
 
 #[test]

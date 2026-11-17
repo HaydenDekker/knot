@@ -479,25 +479,81 @@ fn multiple_rigs_error(paths: &[std::path::PathBuf], hint: &str) -> ! {
     std::process::exit(1);
 }
 
-/// Service-mode rig resolution: auto-discovery applies — zero matches
-/// falls through to the default (creates `rig/`), one match is used,
-/// multiple matches is an error.
+/// Service-mode rig resolution (plan 106 — nothing is created here):
+/// - explicit name → the directory must exist; a miss is a hard error
+///   naming the path (creation is `knot init`'s act).
+/// - nameless → auto-discovery: one `*-rig` match is used, multiple is
+///   an error; zero matches falls back to `./rig` when it exists (the
+///   default name never matches the `*-rig` glob) and otherwise errors
+///   pointing at `knot init`.
 fn resolve_service_config(explicit: Option<&str>) -> AppConfig {
     let cwd = current_dir_or_exit();
     match discover_rigs(&cwd, explicit) {
-        RigDiscovery::None => AppConfig::default_config(),
+        RigDiscovery::None => {
+            let default_rig = cwd.join("rig");
+            if default_rig.is_dir() {
+                AppConfig::with_rig_dir(default_rig)
+            } else {
+                eprintln!(
+                    "Error: no rigs found in '{}' — nothing to start.",
+                    cwd.display()
+                );
+                eprintln!("Run `knot init` to create './rig'.");
+                eprintln!("Run `knot --help` for usage.");
+                std::process::exit(1);
+            }
+        }
         RigDiscovery::Single(path) | RigDiscovery::Named(path) => {
             AppConfig::with_rig_dir(path)
         }
+        RigDiscovery::NamedMissing(path) => missing_rig_error(&cwd, &path),
         RigDiscovery::Multiple(paths) => {
             multiple_rigs_error(&paths, "knot <rig-name>")
         }
     }
 }
 
-/// Step-mode rig resolution: stricter than the service — zero matches
-/// is an error (no implicit `rig/` creation) and multiple matches is
-/// an error.
+/// A rig name matched no existing directory: refuse, create nothing
+/// (plan 106 — the `knot status` rogue-rig bootstrap is dead).
+fn missing_rig_error(cwd: &Path, path: &Path) -> ! {
+    eprintln!(
+        "Error: no rig '{}' — a rig name must match an existing rig directory.",
+        path.display()
+    );
+    let names: Vec<String> = std::fs::read_dir(cwd)
+        .map(|entries| {
+            entries
+                .filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_dir()
+                        && p.file_name()
+                            .map(|n| n.to_string_lossy().ends_with("-rig"))
+                            .unwrap_or(false)
+                })
+                .filter_map(|p| {
+                    p.file_name().map(|n| n.to_string_lossy().to_string())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if !names.is_empty() {
+        eprintln!("Rigs in '{}': {}", cwd.display(), names.join(", "));
+    }
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    eprintln!(
+        "Run `knot init {name}` to create it, or `knot --help` for usage."
+    );
+    std::process::exit(1);
+}
+
+/// Step-mode rig resolution (plan 106): as strict as the service —
+/// zero matches is an error (no implicit `rig/` creation), a missing
+/// `--rig` name is an error (the blind `Named` bootstrap is closed),
+/// and multiple matches is an error.
 fn resolve_step_config(explicit: Option<&str>) -> AppConfig {
     let cwd = current_dir_or_exit();
     match discover_rigs(&cwd, explicit) {
@@ -508,6 +564,14 @@ fn resolve_step_config(explicit: Option<&str>) -> AppConfig {
         }
         RigDiscovery::Single(path) | RigDiscovery::Named(path) => {
             AppConfig::with_rig_dir(path)
+        }
+        RigDiscovery::NamedMissing(path) => {
+            eprintln!(
+                "Error: no rig '{}' (step does not create rigs)",
+                path.display()
+            );
+            eprintln!("Run `knot --help` for usage.");
+            std::process::exit(1);
         }
         RigDiscovery::Multiple(paths) => {
             multiple_rigs_error(&paths, "knot step --rig <rig-name>")

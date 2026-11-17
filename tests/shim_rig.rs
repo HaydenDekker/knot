@@ -85,6 +85,7 @@ impl KnotRun {
     fn start(cwd: &Path) -> Self {
         let child = Command::new(binary_path())
             .current_dir(cwd)
+            .args(["start"])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()

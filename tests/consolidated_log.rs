@@ -97,6 +97,7 @@ fn spawn_service(cwd: &Path, pi_path: &Path) -> ServiceGuard {
     ServiceGuard(Some(
         Command::new(binary_path())
             .current_dir(cwd)
+            .args(["start"])
             .env("KNOT_TEST_DEBOUNCE_MS", "20")
             .env("KNOT_TEST_CHECK_MS", "2")
             .env("KNOT_STATE_WRITE_MS", "100")
