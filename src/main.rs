@@ -56,10 +56,18 @@ Exit codes (all commands):
 /// A fully parsed CLI invocation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum CliCommand {
-    /// Start the service (the default command).
+    /// Run the service — reached via `knot start [rig-name]` or the
+    /// bare-rig-name positional (`knot dev-rig`).
     ///
-    /// `rig` is the explicit positional rig name, if given.
+    /// `rig` is the explicit rig name, if given. `Service { rig: None }`
+    /// is reachable **only** through `knot start` — a bare `knot` is
+    /// `Help` (plan 106: the service is never the invisible default).
     Service { rig: Option<String> },
+    /// Create a new rig directory (dir + config seed + git init).
+    /// The single creation act; does not start the service.
+    ///
+    /// `rig` is the explicit name; `None` means the default `rig`.
+    Init { rig: Option<String> },
     /// Package a rig's looms and profiles into a `.zip`.
     Share { rig: String },
     /// Process exactly one queued event, then exit.
@@ -82,20 +90,31 @@ enum CliCommand {
 /// Pure function — no env access, no I/O, no process exit — so the
 /// grammar is unit-testable. Errors are human-readable strings.
 ///
-/// Grammar:
+/// Grammar (plan 106 — explicit command grammar):
+/// - No arguments at all → `Help`. The service is never the invisible
+///   default; a bare `knot` touches nothing.
 /// - `--version` / `-V` / `--help` / `-h` are global: the first
 ///   occurrence wins, anywhere in the argument list.
-/// - The first positional is a command (`share` or `step`) or the
-///   service's rig name.
+/// - The first positional is a command word (`start`, `init`, `share`,
+///   `step`) or the service's rig name. Command words win the slot —
+///   the `./name` path form is the escape hatch past shadowing (it is
+///   never a command word).
+/// - `start` takes an optional positional (the rig name); bare
+///   `start` means nameless auto-discovery.
+/// - `init` takes an optional positional (the new rig name).
 /// - `--rig <v>` and `--event <v>` are only valid **after** `step`;
 ///   flag order between them is free; missing values are errors;
 ///   duplicates are errors.
 /// - `share` takes exactly one positional (the rig name).
 /// - Any other argument starting with `-` is an unknown-flag error.
+///
+/// Existence of a rig name is **not** checked here — the parser stays
+/// pure; validation lives in the resolvers (plan 106 phase 2).
 fn parse_args(args: &[String]) -> Result<CliCommand, String> {
     let mut command: Option<&'static str> = None;
     let mut service_rig: Option<String> = None;
     let mut share_rig: Option<String> = None;
+    let mut init_rig: Option<String> = None;
     let mut step_rig: Option<String> = None;
     let mut step_event: Option<String> = None;
 
@@ -140,13 +159,22 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             _ if arg.starts_with('-') && arg.len() > 1 => {
                 return Err(format!("unknown flag '{arg}'"));
             }
-            _ => match positionals_seen(command, service_rig.is_some(), share_rig.is_some()) {
+            _ => match positionals_seen(
+                command,
+                service_rig.is_some(),
+                share_rig.is_some(),
+                init_rig.is_some(),
+            ) {
                 PosState::CommandSlot => match arg {
                     "share" => command = Some("share"),
                     "step" => command = Some("step"),
+                    "init" => command = Some("init"),
+                    "start" => command = Some("start"),
                     other => service_rig = Some(other.to_string()),
                 },
+                PosState::StartRigSlot => service_rig = Some(arg.to_string()),
                 PosState::ShareRigSlot => share_rig = Some(arg.to_string()),
+                PosState::InitRigSlot => init_rig = Some(arg.to_string()),
                 PosState::AfterStep => {
                     return Err(format!(
                         "unexpected argument '{arg}' (use `--rig <rig-name>` for `step`)"
@@ -168,17 +196,30 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             rig: step_rig,
             event: step_event,
         }),
-        _ => Ok(CliCommand::Service { rig: service_rig }),
+        Some("init") => Ok(CliCommand::Init { rig: init_rig }),
+        Some("start") => Ok(CliCommand::Service { rig: service_rig }),
+        // No command word: either a bare rig-name positional or
+        // nothing at all — bare `knot` is help (plan 106).
+        None => Ok(match service_rig {
+            Some(rig) => CliCommand::Service { rig: Some(rig) },
+            None => CliCommand::Help,
+        }),
+        Some(_) => Err("internal grammar error".to_string()),
     }
 }
 
 /// Which positional slot (if any) the next positional fills.
 enum PosState {
     /// No command yet and no service rig: the positional is either a
-    /// command name (`share`/`step`) or the service rig name.
+    /// command word (`start`/`init`/`share`/`step`) or the service rig
+    /// name.
     CommandSlot,
+    /// `start` was seen and its optional rig name is still missing.
+    StartRigSlot,
     /// `share` was seen and its rig name is still missing.
     ShareRigSlot,
+    /// `init` was seen and its optional rig name is still missing.
+    InitRigSlot,
     /// `step` was seen: no positionals are allowed (`--rig` only).
     AfterStep,
     /// The grammar is already complete: any further positional is an
@@ -190,6 +231,7 @@ fn positionals_seen(
     command: Option<&'static str>,
     has_service_rig: bool,
     has_share_rig: bool,
+    has_init_rig: bool,
 ) -> PosState {
     match command {
         Some("share") => {
@@ -197,6 +239,20 @@ fn positionals_seen(
                 PosState::Full
             } else {
                 PosState::ShareRigSlot
+            }
+        }
+        Some("start") => {
+            if has_service_rig {
+                PosState::Full
+            } else {
+                PosState::StartRigSlot
+            }
+        }
+        Some("init") => {
+            if has_init_rig {
+                PosState::Full
+            } else {
+                PosState::InitRigSlot
             }
         }
         Some("step") => PosState::AfterStep,
@@ -478,6 +534,11 @@ async fn main() -> std::io::Result<()> {
             Ok(())
         }
         CliCommand::Share { rig } => share_command(&rig),
+        CliCommand::Init { rig } => {
+            let _ = rig; // wired to the creation act in plan 106 phase 3
+            eprintln!("Error: `init` is not implemented yet");
+            std::process::exit(1);
+        }
         CliCommand::Service { rig } => {
             let config = resolve_service_config(rig.as_deref());
             knot::start_knot(config).await
@@ -523,11 +584,13 @@ mod parse_args_tests {
         }
     }
 
-    // ── service mode (default) ────────────────────────────────────
+    // ── service mode (explicit: `start` or a named positional) ─────
 
     #[test]
-    fn no_args_is_service_without_rig() {
-        assert_eq!(ok(&[]), CliCommand::Service { rig: None });
+    fn no_args_is_help() {
+        // Plan 106: a bare `knot` prints help — it is never the
+        // invisible service bootstrap.
+        assert_eq!(ok(&[]), CliCommand::Help);
     }
 
     #[test]
@@ -541,8 +604,77 @@ mod parse_args_tests {
     }
 
     #[test]
+    fn start_alone_is_nameless_service() {
+        assert_eq!(ok(&["start"]), CliCommand::Service { rig: None });
+    }
+
+    #[test]
+    fn start_with_rig_name() {
+        assert_eq!(
+            ok(&["start", "dev-rig"]),
+            CliCommand::Service {
+                rig: Some("dev-rig".to_string())
+            }
+        );
+    }
+
+    #[test]
+    fn start_with_extra_positional_is_an_error() {
+        err(&["start", "a-rig", "b-rig"], "unexpected argument");
+    }
+
+    #[test]
     fn two_positionals_in_service_mode_is_an_error() {
         err(&["a-rig", "b-rig"], "unexpected argument");
+    }
+
+    #[test]
+    fn command_word_after_rig_name_is_an_error() {
+        err(&["myrig", "start"], "unexpected argument");
+        err(&["myrig", "init"], "unexpected argument");
+    }
+
+    // ── init ────────────────────────────────────────────────────
+
+    #[test]
+    fn init_alone_uses_default_name() {
+        assert_eq!(ok(&["init"]), CliCommand::Init { rig: None });
+    }
+
+    #[test]
+    fn init_with_rig_name() {
+        assert_eq!(
+            ok(&["init", "dev-rig"]),
+            CliCommand::Init { rig: Some("dev-rig".to_string()) }
+        );
+    }
+
+    #[test]
+    fn init_with_extra_positional_is_an_error() {
+        err(&["init", "a", "b"], "unexpected argument");
+    }
+
+    #[test]
+    fn init_rejects_step_flags() {
+        err(&["init", "--rig", "x"], "unknown flag '--rig'");
+    }
+
+    // ── path form bypasses command shadowing ──────────────────
+
+    #[test]
+    fn dot_slash_positional_is_always_a_rig_name() {
+        assert_eq!(
+            ok(&["./start"]),
+            CliCommand::Service {
+                rig: Some("./start".to_string())
+            }
+        );
+        assert_eq!(
+            ok(&["./share"]),
+            CliCommand::Service {
+                rig: Some("./share".to_string())
+            }
+        );
     }
 
     #[test]
