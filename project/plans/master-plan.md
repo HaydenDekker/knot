@@ -1,6 +1,7 @@
 # Master Plan — Project Index
 
-> **Last Updated:** 2026-11-16 (plan 105 complete — Explicit Per-Session Skill Assignment shipped in v0.67.0: a `skills:` list at three surfaces (rig config — the project-local per-project supply, profile frontmatter, knot frontmatter), per-session union/de-dup resolution delivered as explicit `--skill` flags, additive default (empty declaration = full discovery, zero migration) + opt-in `skills-mode: exclusive` narrowing; fully dynamic (lists + files re-read per new session, no restart); visible never-vacuous diagnostics; engine-only, the engine names no architecture; docs + skill updates deployed; harness ISSUE-006)
+> **Last Updated:** 2026-11-17 (plan 106 drafted — Explicit CLI Command Grammar: bare `knot` prints help; named rigs must exist (`knot status` refuses instead of bootstrapping a rogue rig); `knot init` becomes the single creation act; `step --rig` validated; breaking → v0.68.0; owner ruling on ISSUE-003)
+> **Prior:** 2026-11-16 (plan 105 complete — Explicit Per-Session Skill Assignment shipped in v0.67.0: a `skills:` list at three surfaces (rig config — the project-local per-project supply, profile frontmatter, knot frontmatter), per-session union/de-dup resolution delivered as explicit `--skill` flags, additive default (empty declaration = full discovery, zero migration) + opt-in `skills-mode: exclusive` narrowing; fully dynamic (lists + files re-read per new session, no restart); visible never-vacuous diagnostics; engine-only, the engine names no architecture; docs + skill updates deployed; harness ISSUE-006)
 > **Prior:** 2026-11-13 (plan 105 extended — Explicit Per-Session Skill Assignment: the skill-supply seam — a `skills:` list at three surfaces (rig config — the project-local per-project supply, profile frontmatter, knot frontmatter), per-session union/de-dup resolution delivered as explicit `--skill` flags, additive-by-default with an exclusive (`--no-skills`) narrowing mode as a P0 decision; supersedes the draft's role-binding seam; engine-only, the engine names no architecture; harness ISSUE-006)
 > **Prior:** 2026-11-08 (plan 104 drafted — `knot-standards`: a new self-contained skill as the knot project's normative home for the two face-standards (bounded-context vocabulary + content placement, ported in-bounds from the agents-repo face-standards, which stay the agents side's own home), plus a compliance hook in the four knot-authoring skills — `knot-design`, `knot-create`, `knot-software-factory`, `knot-template`; docs-only, for owner review)
 > **Prior:** 2026-11-02 (plan 103 complete — System-Prompt Appending: standing instructions delivered via `--append-system-prompt`; frozen per-session prompt artifact; resume re-supply with drift detection; released in v0.66.0)
@@ -59,6 +60,7 @@ Rationale: Once a plan has been complete for a significant period, its status in
 
 | # | Plan | Status | Created |
 |---|------|--------|---------|
+| 106 | [Explicit CLI Command Grammar — bare `knot` helps, named rigs must exist, `init` owns creation (validates `Named` discovery; `step --rig` closed; path hygiene; breaking → v0.68.0)](106-explicit-cli-command-grammar/explicit-cli-command-grammar-plan.md) | ⬜ Planned (2026-11-17) — owner ruling on ISSUE-003 | 2026-11-17 |
 | 105 | [Explicit Per-Session Skill Assignment — the skill-supply seam (a `skills:` list at rig-config / profile / knot frontmatter; per-session `--skill` composition, additive default + exclusive mode; engine-only, no rig-content changes)](105-project-skill-import-mapping/project-skill-import-mapping-plan.md) | ✅ Complete (2026-11-16, v0.67.0) | 2026-11-16 |
 | 104 | [`knot-standards` — the Self-Contained Home for the Two Face-Standards on Rig-Authoring](104-skill-face-standard-compliance/skill-face-standard-compliance-plan.md) | ⬜ Planned (2026-11-08) — drafted for owner review; docs-only (one new self-contained skill + four hooks + version bumps; standalone-boundary: no normative pointer out of the knot project) | 2026-11-08 |
 | 103 | [System-Prompt Appending — Standing Instructions Move Out of the User Prompt](103-system-prompt-appending/system-prompt-appending-plan.md) | ✅ Complete (2026-11-02) — released in v0.66.0 | 2026-11-02 |
@@ -85,6 +87,13 @@ Rationale: Once a plan has been complete for a significant period, its status in
 ---
 
 _Overview sections for active and recently completed plans go here._
+
+### 106. Explicit CLI Command Grammar — bare `knot` helps, named rigs must exist, `init` owns creation
+
+**Status:** ⬜ Planned (2026-11-17)
+**Where it is:** Draft — awaiting activation
+**Where it's going:** `knot` prints help; `knot <rig-name>`/`start`/`step --rig` refuse a missing rig with nothing written; `knot init` is the single narrated creation act; skills/docs migrated; released v0.68.0 with the `knot-update` migration entry (closes ISSUE-003).
+**Plan:** [106-explicit-cli-command-grammar/explicit-cli-command-grammar-plan.md](106-explicit-cli-command-grammar/explicit-cli-command-grammar-plan.md)
 
 ### 98. Knot Lint — Static Rig Consistency Audit, with the Behaviour-in-Skill Rule
 

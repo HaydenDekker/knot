@@ -1,6 +1,6 @@
 # ISSUE-003 — Unknown first positional is silently treated as a rig name and boots a full service: `knot status` created a fresh `status/` rig (git init + config copy), registered its watch, and started the pipeline — no typo guard, no "no such rig" check, no startup line that would have told the caller this is what happened
 
-**Status:** OPEN — raised 2026-11-17.
+**Status:** OPEN — raised 2026-11-17. **Ruled 2026-11-17 (owner): the options below are superseded by the subcommand-shape grammar — see plan [106-explicit-cli-command-grammar](../plans/106-explicit-cli-command-grammar/explicit-cli-command-grammar-plan.md)** (bare `knot` → help; named rigs must exist; `knot init` owns creation; `step --rig` validated; breaking → v0.68.0). Full ruling recorded at plan phase 0.
 **Raised:** 2026-11-17
 **Raised by:** the consulting session — the caller expected a status query and ran `knot status`; the incident is measured from that run (boot log lines below are verbatim).
 **Landing target:** CLI grammar + service bootstrap (`src/main.rs` positional resolution; `src/server.rs` rig creation at boot) — plus a `--help` clarification (the "Arguments" block already documents auto-discovery for the *nameless* case; it does not document that *any* other word bootstraps a new rig).
