@@ -1175,7 +1175,51 @@ pub fn run_startup(
     ctx: &AppContext,
     rig_dir: &StdPath,
 ) -> std::io::Result<Vec<Loom>> {
-    // Auto-create the rig directory if it doesn't exist.
+    let created = seed_rig_dir(rig_dir)?;
+    if created {
+        // Plan 106 safety net: launch paths validate rig names, so a
+        // rig-dir creation at startup is unexpected — always narrate.
+        eprintln!(
+            "WARNING: created new rig '{}' — creation is normally `knot init`'s act",
+            rig_dir.display()
+        );
+    }
+
+    // Ensure the rig has its own git repository and the parent project
+    // repo (if any) excludes it. Idempotent and non-fatal — runs after
+    // rig-dir creation and before any watcher registration.
+    if let Err(e) = ctx.git_versioning.ensure_rig_repo(rig_dir) {
+        eprintln!("WARNING: rig git init: {e}");
+    }
+
+    startup_discovery(ctx, rig_dir)
+}
+
+/// `knot init` — the single creation act (plan 106). Seeds the rig
+/// directory (see [`seed_rig_dir`]) and ensures it has its own git
+/// repository with parent-exclusion, then returns without starting a
+/// service. Idempotent. Returns `true` when the directory itself was
+/// created by this call.
+pub fn init_rig(rig_dir: &StdPath) -> std::io::Result<bool> {
+    let created = seed_rig_dir(rig_dir)?;
+    let git = crate::adapters::outbound::FileSystemGitVersioner::new(
+        derive_project_root(rig_dir),
+        rig_dir.to_path_buf(),
+    );
+    if let Err(e) = git.ensure_rig_repo(rig_dir) {
+        eprintln!("WARNING: rig git init: {e}");
+    }
+    Ok(created)
+}
+
+/// The shared creation path for `knot init` and the `run_startup`
+/// safety net: the rig directory, `.workspace-agent-config.yaml` and
+/// `models.yml` (existing files never clobbered), the pi compaction
+/// self-heal and warning, the legacy-layout migration, and the
+/// retired-layout diagnostics. Idempotent. Returns `true` when the
+/// directory itself was created by this call.
+fn seed_rig_dir(rig_dir: &StdPath) -> std::io::Result<bool> {
+    let created = !rig_dir.exists();
     std::fs::create_dir_all(rig_dir).map_err(|e| {
         eprintln!("WARNING: failed to create rig dir {}: {e}", rig_dir.display());
         e
@@ -1303,13 +1347,15 @@ agent-adapter: pi-json
     // diagnostic, not a migration.
     detect_retired_layout_artifacts(&derive_runtime_root(rig_dir));
 
-    // Ensure the rig has its own git repository and the parent project
-    // repo (if any) excludes it. Idempotent and non-fatal — runs after
-    // rig-dir creation and before any watcher registration.
-    if let Err(e) = ctx.git_versioning.ensure_rig_repo(rig_dir) {
-        eprintln!("WARNING: rig git init: {e}");
-    }
+    Ok(created)
+}
 
+/// Loom discovery and rig-watch registration — the tail of
+/// `run_startup`, running after creation/seeding and git init.
+fn startup_discovery(
+    ctx: &AppContext,
+    rig_dir: &StdPath,
+) -> std::io::Result<Vec<Loom>> {
     let discover = application::usecases::DiscoverLooms::new(
         Arc::clone(&ctx.loom_repo),
         Arc::clone(&ctx.loom_log_port),

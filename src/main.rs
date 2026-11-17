@@ -468,6 +468,47 @@ fn share_command(rig: &str) -> ! {
     std::process::exit(0);
 }
 
+/// `knot init [rig-name]` — the single creation act (plan 106).
+/// Creates and seeds the rig directory (its own git repository,
+/// config + models seeds) and does **not** start the service.
+/// Idempotent: an existing rig is reported and left untouched.
+fn init_command(name: Option<&str>) -> std::io::Result<()> {
+    let cwd = current_dir_or_exit();
+    let name = name.unwrap_or("rig");
+    // Path hygiene: a single normal component — no absolute paths, no
+    // traversal, no separators, no `.`/`..` (plan 106).
+    let path = Path::new(name);
+    let single_component =
+        path.components().count() == 1
+            && matches!(
+                path.components().next(),
+                Some(std::path::Component::Normal(_))
+            );
+    if !single_component {
+        eprintln!(
+            "Error: invalid rig name '{name}' — a rig name is a single directory name (no paths, no '..')."
+        );
+        std::process::exit(1);
+    }
+    let rig_dir = cwd.join(name);
+    match knot::init_rig(&rig_dir) {
+        Ok(created) => {
+            if created {
+                eprintln!(
+                    "created new rig './{name}' — add '*-loom/' directories and profiles to get started."
+                );
+            } else {
+                eprintln!("rig './{name}' already exists — nothing to create.");
+            }
+            Ok(())
+        }
+        Err(e) => {
+            eprintln!("Error: cannot initialise rig './{name}': {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 /// Report multiple rigs found and exit (1).
 fn multiple_rigs_error(paths: &[std::path::PathBuf], hint: &str) -> ! {
     let names: Vec<&str> = paths
@@ -598,11 +639,7 @@ async fn main() -> std::io::Result<()> {
             Ok(())
         }
         CliCommand::Share { rig } => share_command(&rig),
-        CliCommand::Init { rig } => {
-            let _ = rig; // wired to the creation act in plan 106 phase 3
-            eprintln!("Error: `init` is not implemented yet");
-            std::process::exit(1);
-        }
+        CliCommand::Init { rig } => init_command(rig.as_deref()),
         CliCommand::Service { rig } => {
             let config = resolve_service_config(rig.as_deref());
             knot::start_knot(config).await

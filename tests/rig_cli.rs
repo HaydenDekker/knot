@@ -412,6 +412,121 @@ fn cli_named_existing_rig_positional_still_starts() {
     );
 }
 
+// ── Plan 106: `knot init` — the single creation act ──────────────────────
+
+#[test]
+fn cli_init_creates_default_rig_and_narrates() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cwd = tmp.path();
+
+    let output = Command::new(binary_path())
+        .current_dir(cwd)
+        .args(["init"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("should execute knot binary");
+
+    assert!(output.status.success(), "knot init should succeed");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("created new rig './rig'"),
+        "creation must be narrated, got: {stderr}"
+    );
+    let rig = cwd.join("rig");
+    assert!(rig.is_dir(), "rig directory should exist");
+    assert!(
+        rig.join(".workspace-agent-config.yaml").is_file(),
+        "agent config should be seeded"
+    );
+    assert!(rig.join("models.yml").is_file(), "models registry should be seeded");
+    assert!(rig.join(".git").is_dir(), "rig should have its own git repo");
+    // init does not start the service — no runtime tree.
+    assert!(
+        !cwd.join("tie-offs").exists(),
+        "init must not start the service / create tie-offs"
+    );
+}
+
+#[test]
+fn cli_init_with_explicit_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cwd = tmp.path();
+
+    let output = Command::new(binary_path())
+        .current_dir(cwd)
+        .args(["init", "dev-rig"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("should execute knot binary");
+
+    assert!(output.status.success(), "knot init dev-rig should succeed");
+    assert!(cwd.join("dev-rig").is_dir(), "named rig should exist");
+    assert!(!cwd.join("rig").exists(), "default name must not be created");
+}
+
+#[test]
+fn cli_init_is_idempotent_and_never_clobbers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cwd = tmp.path();
+    let rig = cwd.join("my-rig");
+    fs::create_dir_all(&rig).unwrap();
+    let config = rig.join(".workspace-agent-config.yaml");
+    fs::write(&config, "agent-adapter: pi-rig-custom\n").unwrap();
+
+    for _ in 0..2 {
+        let output = Command::new(binary_path())
+            .current_dir(cwd)
+            .args(["init", "my-rig"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .expect("should execute knot binary");
+        assert!(output.status.success(), "re-run must exit 0");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("already exists"),
+            "re-run must report no-op, got: {stderr}"
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(&config).unwrap(),
+        "agent-adapter: pi-rig-custom\n",
+        "existing config must never be clobbered"
+    );
+}
+
+#[test]
+fn cli_init_rejects_path_shaped_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cwd = tmp.path();
+
+    for bad in ["../escape", "/tmp/knot-evil-rig", "a/b", ".", ".."] {
+        let output = Command::new(binary_path())
+            .current_dir(cwd)
+            .args(["init", bad])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .expect("should execute knot binary");
+        assert!(
+            !output.status.success(),
+            "init must refuse the name '{bad}'"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("invalid rig name"),
+            "refusal should name the problem for '{bad}', got: {stderr}"
+        );
+    }
+    assert!(!cwd.join("a").exists(), "nothing may be created");
+    assert!(
+        !tmp.path().parent().unwrap().join("escape").exists(),
+        "no escape-rig outside the cwd"
+    );
+}
+
 // ── Share: rig has no looms → still produces valid zip ────────────────────
 
 #[test]
