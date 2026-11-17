@@ -2,6 +2,36 @@
 
 **Issue:** `project/issues/issue-003-unknown-arg-bootstraps-rogue-rig.md` (owner ruling 2026-11-17 supersedes the issue's options 1–3; the ruling is recorded in the issue at phase 0).
 
+## Implementation Status: ✅ Complete (2026-11-17, v0.68.0)
+
+- **Phase 0** — ruling recorded in ISSUE-003 §5 (options 1–3 kept for
+  the record, marked superseded).
+- **Phase 1** — `parse_args`: bare `knot` → `Help`; `start`/`init`
+  command words; `./name` path form; parser stays pure (28 unit tests).
+- **Phase 2** — `RigDiscovery::NamedMissing` (the blind join is dead);
+  service positional and `step --rig` refuse with nothing written;
+  nameless start → `*-rig` discovery, `./rig` fallback, else error →
+  `knot init`. `cli_named_rig_does_not_exist_creates_it` inverted into
+  `cli_named_rig_missing_refuses_and_creates_nothing` (+ bare-help,
+  empty-start, fallback, named-starts, discovery-unit tests).
+- **Phase 3** — `knot init`: `run_startup` split into
+  `seed_rig_dir` (dir + config/models seeds + compaction self-heal +
+  legacy migration — shared, idempotent) / `startup_discovery` /
+  `init_rig` (seeds + rig git, narrated); name hygiene (single
+  component) refuses `..`, absolute, separators.
+- **Phase 4** — `--help` rewrite; `knot-start` 1.3.0, `knot-init`
+  4.16.0 (creation step `knot init` before first start), `knot-update`
+  1.34.0 (0.68.0 migration table); AGENTS.md running section; docs
+  tree lint clean.
+- **Final** — 37 suites green, no new clippy warnings; released
+  v0.68.0.
+
+Notes: executed directly on `main` per this repo's convention (no
+orchestrator branch). No ADR extracted — the decision's durable home
+is the ISSUE-003 ruling + the `knot-update` changelog entry; the
+grammar itself is stated once in `--help` and pointed at by the
+skills (ISSUE-002's K6 discipline).
+
 ## Problem
 
 The service is the **invisible default command** of the binary, and its

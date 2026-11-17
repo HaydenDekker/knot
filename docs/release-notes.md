@@ -1,5 +1,39 @@
 # Release Notes
 
+## v0.68.0 — 2026-11-17
+
+### Breaking — Explicit CLI Command Grammar (Plan 106 — ISSUE-003)
+
+The service was the **invisible default command**: any first
+positional — including a typo like `knot status` — was taken as a rig
+name and **bootstrapped wholesale** (directory, git repo, config,
+watcher, running service), and `step --rig` had the same blind path.
+Knot 0.68.0 makes the grammar explicit and removes every implicit
+write from the launch paths:
+
+- **`knot` (bare) prints help** and touches nothing (exit 0).
+- **`knot start [rig-name]`** runs the service. Nameless = `*-rig`
+  auto-discovery with a fallback to an existing `./rig`; zero matches
+  is an error. A rig name **must match an existing directory** — a
+  miss exits 1 with nothing written, naming the path and the fix.
+- **`knot <rig-name>`** still launches (unchanged ergonomics), but
+  validated: `knot dev-rig` is exactly `knot start dev-rig`.
+- **`knot init [rig-name]`** is the **single creation act**: the rig
+  directory, the agent-config and model-registry seeds (existing
+  files never clobbered), and the rig's own git repository — narrated
+  (`created new rig './x'`), idempotent, and it does not start the
+  service. Names are single directory names (absolute paths, `..`,
+  separators refused).
+- **`knot step --rig <missing>`** refuses instead of creating.
+- `./name` addresses a path directly, bypassing command-word
+  shadowing (a rig literally named `start`: `knot ./start`).
+
+**Migration** (document formats are unchanged — launchers only):
+replace bare `knot` launches with `knot start` (scripts: `nohup knot
+start >> …`); where a missing name used to create a rig, run
+`knot init <name>` first. See the `knot-update` skill (1.34.0) for
+the full table.
+
 ## v0.67.0 — 2026-11-16
 
 ### Added — Explicit Per-Session Skill Assignment (Plan 105 — the skill-supply seam)
