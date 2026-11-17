@@ -4,7 +4,7 @@ description: "Design looms and knots for the Knot agent orchestration framework.
 license: MIT
 metadata:
   author: Knot Team
-  version: "1.8.0"
+  version: "1.9.0"
   compatibility: "Knot 0.63.0+"
 ---
 
@@ -75,8 +75,9 @@ orchestrators.
 
 ```markdown
 Read the strand. Inspect current state. Append findings to the tie-off
-file. Emit an event in your tie-off if a producer knot should know about
-your output.
+file. If what you did matches an event a subscriber has declared, emit
+the event name in your tie-off — the subscriber's `event-description`
+defines what the event carries.
 ```
 
 > Inside the rig, these terms are always defined via the Knot glossary
@@ -136,6 +137,21 @@ Two companion norms the lint enforces with the same measurability:
 - **No format-bootstrap circularity.** A format's source of truth is a
   skill or a normative document — never the runtime data file it
   governs (check family 4).
+
+**Event payload contracts have a single home — the subscriber.** The
+subscribing knot's `strand-dir` + `event-description` frontmatter is the
+**single normative home** of what an event carries. It is injected into
+the subscriber's prompt, so the consumer always has the contract in
+guaranteed context — the event is defined by what its consumer expects.
+Two prohibitions follow:
+
+- **The producer never knows the consumers.** A producer knot names the
+  event it emits (a wiring verb — legal); it never enumerates payload
+  keys "for" consumers or describes consumer expectations.
+- **No body restates a payload contract.** Knot and profile bodies may
+  use event names and the read/emit verbs — the encouraged-terminology
+  rule above stands — but a payload/key list in a body is a defect: the
+  body says "read the strand" / "emit `X`", nothing more.
 
 ---
 

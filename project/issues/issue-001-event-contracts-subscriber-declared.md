@@ -1,6 +1,6 @@
 # ISSUE-001 — Event payload contracts have no declared home: `knot-design` never states that the **subscriber's** `event-description` frontmatter is the single normative home, and its style example frames emission producer-side ("if a producer knot should know about your output")
 
-**Status:** OPEN — raised 2026-11-11 (owner ruling recorded the same day as rig standards-gap register reg-003); rectification pass awaits owner dispatch.
+**Status:** CLOSED — raised 2026-11-11 (owner ruling recorded the same day as rig standards-gap register reg-003); rectification pass landed 2026-11-17 (owner dispatch): `knot-design` v1.9.0 — L78 example re-cut to the subscriber-declared framing; home rule + two prohibitions added under *Behaviour-in-Skill — the Wiring Boundary*; plan 104's `knot-design` bump re-pointed 1.9.0 → 1.10.0 with a coordination note; `knot-template` verified consistent (event-content guide already ties extra fields to "the shape the description asks for" — not rewritten). The `knot-lint` check candidate (§5.3) remains a separate ruling, open.
 **Raised:** 2026-11-11
 **Raised by:** the user, closing rig plan 23 reg-003 (software-factory-rig `project/standards-gaps.md`) — the ruling walk after plan 23 closed.
 **Landing target:** the `knot-design` skill (agents repo `skills-library/knot-design`, currently v1.8.0) — the standard statement; plus a `knot-lint` check candidate (§5); the rig-side body sweep is tracked by reg-003 in the rig, not here.

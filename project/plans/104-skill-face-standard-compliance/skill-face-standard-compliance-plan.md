@@ -4,6 +4,16 @@
 review. Docs-only: one new skill + four skill hooks + version bumps.
 No engine changes, no rig changes, no new tests.
 
+**Coordination note (ISSUE-001, 2026-11-17):** the ISSUE-001
+rectification (`project/issues/issue-001-event-contracts-subscriber-
+declared.md` §5.2 — subscriber-declared event payload contracts) landed
+on `knot-design` as **v1.9.0**, sequenced ahead of this plan per that
+issue's coordination clause. This plan's `knot-design` pass is therefore
+re-pointed **1.9.0 → 1.10.0**; its two hook placements (beside
+*Terminology* and *Behaviour-in-Skill*) are unchanged — ISSUE-001 added
+the payload-contract-home rule inside the Wiring Boundary section, so
+the hook still lands beside it.
+
 ## Problem
 
 The two face-standards for artifact authoring — **vocabulary-scope**
@@ -110,7 +120,7 @@ note points; it does not restate. The rules live there.
 
 | Skill | Version bump | Hook placement |
 |-------|--------------|----------------|
-| `knot-design` | 1.8.0 → 1.9.0 | beside *Terminology in Knots, Profiles, and the Rig* and *Behaviour-in-Skill — the Wiring Boundary* (the two sections the vocabulary/content rules are the named form of) |
+| `knot-design` | 1.9.0 → 1.10.0 (re-sequenced: ISSUE-001's amendment pass landed v1.9.0 — see Status) | beside *Terminology in Knots, Profiles, and the Rig* and *Behaviour-in-Skill — the Wiring Boundary* (the two sections the vocabulary/content rules are the named form of) |
 | `knot-create` | 5.12.0 → 5.13.0 | after *Core Philosophy*, before the domain-model/workflow sections |
 | `knot-software-factory` | 1.2.0 → 1.3.0 | at *The interface documents* / *Building a factory for a project* (the consumer-facing authoring surface) |
 | `knot-template` | 3.1.0 → 3.2.0 | at *Procedure* (the two instruction documents are its authored surface) |
