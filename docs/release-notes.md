@@ -275,7 +275,7 @@ default compiled into the binary, with a per-rig override:
 Docs: [concepts — Agent Events and
 Enforcement](concepts.md#agent-events-and-enforcement) (skill-backed
 instructions + follow-up tie-off section) and [configuration — rig
-structure](configuration/rig-structure.md) (the two new config keys).
+structure](configuration.md) (the two new config keys).
 
 ## v0.58.0 — 2026-10-02
 

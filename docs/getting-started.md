@@ -1,223 +1,147 @@
 # Getting Started
 
-## Hello Knot
+Knot's user interface is your AI agent. You don't type Knot commands —
+you *ask your agent* to do things, and it uses Knot's skills to do
+them. Your role is to watch: files appear in your IDE's tree, commits
+appear in your git viewer, and your agent reports what happened.
 
-By the end of this guide you will have a working "Hello Knot" — a
-minimal rig that watches a directory for files, processes them through
-an agent, and writes a result. It's the simplest complete workflow so
-you can see Knot's pieces working together before building something
-real.
+If you're here to find out *why* this exists, read
+[Motivation](motivation.md) first — the short version is that Knot
+turns slow local AI inference into steady overnight productivity.
 
-Give the instructions below to your AI agent — it will handle the
-setup end-to-end.
+This guide takes you through one complete journey: six steps, from an
+empty project to a rig that greets people by name, runs unattended,
+and draws itself. Each step is a sentence you can paste to your agent.
 
-## Prerequisites
+## Before you start
 
-Ensure the following are available before you begin:
+Tell your agent what you have and ask it to check the rest. It needs:
 
-- **A new project with git initialised** — Knot works alongside git.
-  Create a fresh project directory and run `git init` in it. This is
-  the workspace where your rig will live.
-- **An IDE with file watching and git integration** — You'll be
-  watching Knot create and update files in real time, and seeing
-  commits appear in your git viewer.
-  [VS Code](https://code.visualstudio.com/) works well — its built-in
-  file watcher and Source Control panel make it easy to follow along.
-- **Rust toolchain** — Knot is a Rust binary. Your agent should
-  install it via [rustup](https://rustup.rs/) if not already present.
-- **An AI agent CLI** — Knot orchestrates external agents. For the
-  `pi` CLI, Knot ships with built-in integration and adapts
-  out of the box.
-- **An LLM provider** — Any provider supported by your agent CLI
-  (OpenAI, Anthropic, local models, etc.).
+- A fresh project directory with git initialised — your rig will live
+  alongside your code.
+- The Rust toolchain on this machine (Knot is a Rust binary).
+- An AI agent CLI — Knot has built-in integration for the `pi` CLI and
+  adapts to it out of the box.
+- A working model provider configured in that CLI — local models are
+  exactly what Knot is for.
 
-## Step 1: Clone Knot and Import Skills
+## Step 1: Set up Knot from the repository
 
-Have your agent clone the Knot repository, build the binary, and
-install the Knot skills so they are available for use:
+> *"Clone the Knot repository from
+> `https://github.com/HaydenDekker/knot` and set it up: build and
+> install the `knot` binary and install the Knot skills so you can use
+> them."*
 
-```bash
-git clone <knot-repo-url>
-cd knot
-cargo install --path .
-```
+There is no install skill and no install doc to read — the repository
+is self-documenting for agents. Your agent clones it, reads the
+repository's own `AGENTS.md`, and follows its build, install, and
+skill-deployment instructions (including verifying every skill copy
+landed correctly).
 
-This places the `knot` binary on your `PATH`.
+**What you see:** the `knot` binary becomes available on `PATH`, and
+the Knot skills appear in the agent's skills directories — the `knot`
+master router where skills are auto-discovered, and the `knot-*`
+sub-skills in the skills library. Your agent reports which skills
+verified OK.
 
-Next, have your agent copy the Knot skills from the repository into
-their production locations in `~/.agents/`. For `pi`, sub-skills go
-to `~/.agents/skills-library/` (not auto-discovered — they are read
-on demand via the master's routing table) and the master router goes
-to `~/.agents/skills/` (the only Knot skill auto-discovered):
+## Step 2: Initialise the rig
 
-```bash
-for skill in knot-init knot-start knot-create knot-dispatch knot-inspect
-              knot-manage knot-design knot-analyst knot-update
-              knot-abstractions; do
-  mkdir -p ~/.agents/skills-library/$skill
-  cp -r knot/.agents/skills/$skill/. ~/.agents/skills-library/$skill/
-done
-# Master router
-mkdir -p ~/.agents/skills/knot
-cp -r knot/.agents/skills/knot/. ~/.agents/skills/knot/
-```
+> *"Initialise a knot rig in this project."*
 
-Knot also ships a glossary of domain terms:
+Your agent runs the **`knot-init`** skill. It creates the `rig/`
+directory, and if no profiles exist yet it discovers the models
+configured in your agent CLI and creates a default profile that
+references one.
 
-```bash
-cp knot/.agents/skills/knot-init/knot-glossary.md \
-   ~/.agents/skills-library/knot-init/knot-glossary.md
-```
+**What you see:** `rig/` and `rig/profiles/` appear in your file tree
+with the default profile inside. Your agent reads
+`tie-offs/<rig>/state.json` and reports the rig's current state. The
+skill is idempotent — running it again just reports the state.
 
-Verify every copy — `cp` can silently fail:
+## Step 3: Create your first workflow — Hello Knot
 
-```bash
-for skill in knot-init knot-start knot-create knot-dispatch knot-inspect
-              knot-manage knot-design knot-analyst knot-update
-              knot-abstractions; do
-  diff knot/.agents/skills/$skill/SKILL.md \
-       ~/.agents/skills-library/$skill/SKILL.md > /dev/null 2>&1 && \
-    echo "$skill: OK" || echo "$skill: FAILED"
-done
-diff knot/.agents/skills/knot/SKILL.md \
-     ~/.agents/skills/knot/SKILL.md > /dev/null 2>&1 && \
-  echo "knot: OK" || echo "knot: FAILED"
-```
+> *"Create a loom called `hello-loom` with a knot called `hello`. The
+> knot reads a file that names a person and writes a short, friendly
+> greeting for them. The inputs are files in the `greeting/`
+> directory."*
 
-For other agent CLIs, your agent will need to place these skills
-wherever its framework discovers them.
+Your agent runs the **`knot-create`** skill (guided by `knot-design`
+for naming and structure). That's the whole workflow definition —
+plain markdown in your rig, versioned and diffable from the moment it
+exists.
 
-Once installed, the agent has access to the Knot skills and can
-proceed with the remaining steps using them directly.
+**What you see:** `rig/hello-loom/hello.md` appears in your file tree.
+Open it: a knot file is wiring only — identity, which profile runs it,
+and which directory it watches.
 
-## Step 2: Initialise the Rig
+## Step 4: Start Knot
 
-Ask your agent to run the `knot-init` skill. This will:
+> *"Start knot."*
 
-1. Create the `rig/` directory and `rig/profiles/` subdirectory
-2. If no profiles exist, read available models from
-   `~/.pi/agent/models.json` and create a default profile at
-   `rig/profiles/default.md`
-3. Verify setup by reading `tie-offs/<rig>/state.json`
-4. Report the current state back to you
+Your agent runs the **`knot-start`** skill: it launches the Knot
+service in the background with its output **appended** to
+`tie-offs/<rig>/knot-service.log` (the durable record across restarts),
+records the PID, and verifies the service came up.
 
-The `knot-init` skill is idempotent — safe to run multiple times.
+**What you see:** `tie-offs/rig/state.json` appears, listing
+`hello-loom` and your profile. The service log starts accumulating
+`[KNOT][STATE]` and `[KNOT][EVENT]` lines.
 
-Watch in your IDE as the agent creates `rig/`, `rig/profiles/`, and
-the default profile file.
+## Step 5: Trigger it
 
-## Step 3: Start Knot
+> *"Create `greeting/alice.md` containing the name Alice to trigger
+> the hello knot, and watch it process."*
 
-Run the Knot binary from your project directory:
+Your agent runs the **`knot-dispatch`** skill — creating or touching a
+file in the strand directory is the trigger. Any text file works as a
+strand.
 
-```bash
-knot
-```
+**What you see — the two moments that make Knot Knot:**
 
-To keep a record of the run, redirect its output to the service log —
-Knot's run activity is **in-memory per process** and emitted as
-single-line `[KNOT][EVENT]` / `[KNOT][STATE]` records on stderr, so
-stderr is the only thing that shows what happened across restarts.
-Append, never overwrite:
+1. **The tie-off appears.** The service log shows the knot processing
+   the strand; `tie-offs/rig/hello-loom/tie-off-hello.md` appears
+   containing Alice's greeting — the append-only story of this knot's
+   work.
+2. **A git commit appears** in your project's git viewer with the
+   result. (Per-knot opt-out exists via the knot's frontmatter.)
 
-```bash
-mkdir -p tie-offs/rig
-nohup knot >> tie-offs/rig/knot-service.log 2>&1 &
-echo $! > tie-offs/rig/knot-service.pid
-```
+From here the overnight pattern is real: queue up strands, walk away,
+and find committed, reviewable results when you return.
 
-An agent should use the `knot-start` skill, which does exactly this and
-stops the service with `kill -INT $(cat tie-offs/rig/knot-service.pid)`
-(Knot handles SIGINT only — a plain `kill` skips the queue drain).
+## Step 6: See the whole rig
 
-Knot will:
+> *"Visualise the rig and save the graph to `project/rig-graph.html`."*
 
-1. Auto-discover the `rig/` directory
-2. Scan for looms (any `*-loom/` subdirectory inside `rig/`)
-3. Parse knot definition files and agent profiles
-4. Start watching strand directories for file changes
-5. Write `tie-offs/<rig>/state.json` whenever the state changes
+Your agent runs the **`knot-visualise`** skill and hands you a
+self-contained HTML file. Open it in a browser: your knots as nodes,
+their strand and event connections as edges — with optional activity
+overlays (events delivered and minutes spent per knot) from the
+service log.
 
-To verify Knot is running, check that `tie-offs/<rig>/state.json` exists:
+**That's the complete loop:** set up → init → create → start →
+dispatch → visualise. Everything else is more of the same, asked in
+different words.
 
-```bash
-watch -n 2 'cat tie-offs/rig/state.json | python3 -m json.tool'
-```
+## Daily operation
 
-You should see the file contain loom and profile information.
+Once the rig is running, just ask. The `knot` master skill routes your
+agent to the right sub-skill: inspect state (`knot-inspect`), review
+the rig's work and communication quality (`knot-manage`), assess
+productivity and blockers (`knot-analyst`), design new looms and knots
+(`knot-design`), lint the rig's documents for consistency
+(`knot-lint`), customise the instruction documents injected into agent
+prompts (`knot-template`), and migrate project documents after a Knot
+version update (`knot-update`).
 
-## Step 4: Create the "Hello Knot" Loom
+## Where to go next
 
-A **loom** is a directory ending in `-loom` inside `rig/`. It contains
-**knot** definition files (`.md` files with YAML frontmatter).
-
-Ask your agent to create the loom using natural language. For example:
-
-> Create a new loom called `hello-loom`. It must greet the person
-> named in the input file — write a short, friendly welcome message.
-> Put the strands in the `greeting/` folder.
-
-The agent runs the `knot-create` skill behind the scenes. When it's
-done, you should see the new `rig/hello-loom/` directory appear in
-your IDE's file tree, containing the knot definition file.
-
-**Can't see the file?** Ask your agent to run `knot-inspect` to
-debug the rig state — it will report registered looms, knots, and
-any issues by reading `tie-offs/<rig>/state.json`.
-
-## Step 5: Run "Hello Knot"
-
-To trigger the knot, create a file in the strand directory. For
-example:
-
-```bash
-mkdir -p greeting
-echo "Alice" > greeting/alice.md
-```
-
-Knot accepts **any text file** as a strand — `.md`, `.rs`, `.json`,
-`.py`, `.txt`, etc. Binary files are silently ignored.
-
-Watch for two things:
-
-1. **The tie-off file appears** — Knot's file watcher detects the
-   new strand and triggers the knot. The agent runs and writes its
-   result to `tie-offs/rig/hello-loom/tie-off-hello.md`. You should see this
-   file appear in your IDE, containing the agent's greeting for
-   Alice.
-
-2. **A git commit appears** — By default, Knot creates a git commit
-   after each successful tie-off write. Check your git viewer
-   (Source Control panel in VS Code) — you should see a new commit
-   with the result file. To opt out per-knot, set `git-versioned: false`
-   in the knot's frontmatter.
-
-That's it. Hello Knot is working.
-
-In your agent of choice, open the session history and explore how your
-input was bundled and passed to your agent and how the response was
-routed to the knot's tie-off.
-
-## Next Steps
-
-- **[Concepts](concepts.md)** — Understand Knot's architecture
-- **[Configuration: Profiles](configuration/profiles.md)** — Configure agents
-- **[Configuration: Knots](configuration/knots.md)** — Define processing knots
-- **[Configuration: Rig Structure](configuration/rig-structure.md)** — Rig layout and state
-- **[Design Guide](design-guide.md)** — Best practices for knot design
-- **[Troubleshooting](troubleshooting.md)** — Common issues and fixes
-
-### Working with Skills
-
-Once your rig is running, use the Knot skills to manage it:
-
-| Skill | What it does | When to use |
-|-------|-------------|-------------|
-| **knot-create** | Create, modify, delete looms and knots | Setting up new workflows |
-| **knot-start** | Start, stop, restart the service; capture the service log | Getting the rig running, reading what happened across restarts |
-| **knot-dispatch** | Trigger knots into action | Starting processing manually |
-| **knot-inspect** | View rig state, looms, knots, profiles | Checking current status |
-| **knot-manage** | Review completed work, interaction chains | Quality review of output |
-| **knot-analyst** | Analyse rig productivity and blockers | Diagnosing health and progress |
-| **knot-design** | Design looms and knots | Planning new workflows |
-| **knot-update** | Migrate documents between versions | After Knot binary updates |
+- **[Motivation](motivation.md)** — why local inference needs
+  orchestration, and why the workflow lives as files.
+- **[Concepts](concepts.md)** — the mental model: rig, loom, knot,
+  strand, tie-off, events, and the processing flow.
+- **[Configuration](configuration.md)** — where the file-format
+  reference actually lives (spoiler: it's in the skills).
+- **[Workflows](workflows/review-workflow.md)** — review and
+  file-generation patterns as agent journeys.
+- **[Troubleshooting](troubleshooting.md)** — when something doesn't
+  appear.

@@ -148,7 +148,7 @@ combined key (`tie-off-content-instruction-file`) is **retired**: a
 leftover key is parsed but not honoured (a service-log warning per
 session — split the linked file at the `## Event Content Guide`
 heading and re-link the halves) — see [configuration — rig
-structure](configuration/rig-structure.md).
+structure](configuration.md).
 
 **Event enforcement** runs after the agent completes: if the tie-off
 does not acknowledge *every* expected event (zero blocks included),

@@ -1,132 +1,79 @@
 # Workflows: Review Workflow
 
-A review workflow uses Knot to automatically review documents as they
-change. This is one of the most common patterns — a knot watches a
-directory and critiques files using an AI agent.
+A review workflow has Knot critique your documents as they change: a
+knot watches a directory, and every file you save triggers a fresh AI
+review appended to its tie-off. This is the most common shape — a
+standing reviewer that never gets tired and never loses the thread,
+because its memory is the tie-off file and git.
 
-## Example: PRD Section Reviews
+Walk it with your agent. Assumes Knot is set up and a rig is
+initialised (see [Getting Started](getting-started.md)).
 
-In this example, we set up a loom that reviews different sections of
-Product Requirement Documents (PRDs).
+## The journey
 
-### 1. Create a Profile
+### 1. Ask for a reviewer role
 
-`rig/profiles/reviewer.md`:
+> *"Create a profile called `reviewer` — a thorough technical reviewer
+> who gives specific, actionable feedback. Use my local model."*
 
-```markdown
----
-name: reviewer
-provider: openai
-model: gpt-4o
----
+Your agent runs **`knot-create`** and writes the profile into
+`rig/profiles/`. Profiles are shared: every review knot can reference
+the same one.
 
-You are a thorough technical reviewer. Analyse documents
-carefully and provide specific, actionable feedback.
-```
+### 2. Ask for the review loom
 
-### 2. Create the Loom
+> *"Create a `prd-review-loom` with two knots: `goals-review`, which
+> checks that each PRD's goals are specific, measurable, and aligned
+> with the problem statement; and `non-goals-review`, which checks
+> that scope boundaries are defined and exclusions justified. Both
+> watch `project/prds/` and use the reviewer profile."*
 
-```bash
-mkdir -p rig/prd-review-loom
-```
+**What you see:** two small wiring files appear under
+`rig/prd-review-loom/`. Both knots watch the same strand directory —
+one PRD change now fans out to both reviews. The `knot-design`
+guidance keeps them one-goal-per-knot: if a knot wants to review
+*everything*, your agent will push back and split it.
 
-### 3. Create Review Knots
+### 3. Drop in a document
 
-Each knot reviews a different section. They share the same strand
-directory and profile.
+> *"Write a PRD for `<feature>` into `project/prds/`, then watch the
+> rig process it."*
 
-**Goals review** — `rig/prd-review-loom/goals-review.md`:
+Writing the file is itself the dispatch (your agent can also re-run a
+review without changing the file via **`knot-dispatch`**).
 
-```markdown
----
-name: goals-review
-agent-profile-ref: reviewer
-strand-dir: "project/prds"
----
+**What you see:** both knots fire; two tie-off files appear under
+`tie-offs/rig/prd-review-loom/`, one per knot, each accumulating a
+dated section per review; a git commit lands with the results.
 
-Review the goals section of this PRD. Check that:
-- Each goal is specific and measurable
-- Goals align with the problem statement
-- Success criteria are defined
-```
+### 4. Read the reviews — or ask for a verdict
 
-**Non-goals review** — `rig/prd-review-loom/non-goals-review.md`:
+Open the tie-offs, or ask:
 
-```markdown
----
-name: non-goals-review
-agent-profile-ref: reviewer
-strand-dir: "project/prds"
----
+> *"Review the rig's work — are the reviews substantive, or is the
+> rig rubber-stamping?"*
 
-Review the non-goals section. Check that:
-- Scope boundaries are clearly defined
-- Exclusions are justified
-```
+Your agent runs **`knot-manage`**: tie-off quality, whether the
+producer→consumer chain actually communicated, and whether the commits
+are meaningful.
 
-### 4. Trigger Reviews
+## The one design caution: reviews must be idempotent
 
-Place a PRD in `project/prds/`:
+A knot can re-trigger from the same strand — on every save, on a
+restart, on a re-dispatch. So the knot must review the **current state
+of the document**, not accumulate commentary across runs: "provide
+feedback on the current content" is idempotent; "add to your previous
+feedback" is not. Each run appends a new tie-off section — that
+append-only history is the audit trail, not duplicated feedback. The
+`knot-design` skill encodes this; `knot-lint` flags knot files that
+have drifted into procedure.
 
-```bash
-cat > project/prds/my-feature.md << 'EOF'
-# My Feature PRD
+## Where the details live
 
-## Goals
-- Improve load time by 50%
-- Reduce server costs
-
-## Non-Goals
-- Mobile app support
-- Internationalisation
-EOF
-```
-
-Both knots trigger on this file change. Each reviews its assigned
-section and appends feedback to its tie-off file.
-
-### 5. Review the Results
-
-Read the tie-off files:
-
-```bash
-cat tie-offs/rig/prd-review-loom/tie-off-goals-review.md
-cat tie-offs/rig/prd-review-loom/non-tie-off-goals-review.md
-```
-
-Or check the rig state:
-
-```bash
-cat tie-offs/rig/state.json | python3 -m json.tool
-```
-
-For a structured quality review of the rig's output, use the
-`knot-manage` skill. It examines tie-off files, assesses output
-quality, checks idempotency, and traces producer→consumer interaction
-chains to verify communication was effective.
-
-## Idempotent Reviews
-
-Reviews should be idempotent. If the same file is reviewed twice (e.g.
-after a minor edit), the knot should produce a fresh review — not
-duplicate previous feedback. Since tie-off files are append-only, each
-run adds a new section. The knot's instructions should focus on
-reviewing the **current state** of the document, not accumulating
-feedback.
-
-Good instructions:
-
-Write these in the knot's markdown body (after the closing `---`):
-
-```
-Review the goals section of this document.
-Provide feedback on the current content only.
-```
-
-Avoid instructions that say "add to previous feedback" or "continue
-where you left off" — these break idempotency.
-
-## See Also
-
-- [Configuration: Knots](../configuration/knots.md) — Knot file format
-- [Design Guide](../design-guide.md) — Idempotency best practices
+- Knot and profile file formats: the **`knot-create`** skill (just ask
+  your agent to change something).
+- Idempotency, naming, loops: the **`knot-design`** skill, summarised
+  in the [Design Guide](design-guide.md).
+- Event-driven variants (e.g. a knot that reacts only when a review
+  finds a blocker): `knot-create`'s event catalog and `knot-design`'s
+  loop discipline.

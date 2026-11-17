@@ -6,7 +6,7 @@ Knot's a bit different. Set sail.
 
 ## Why Knot
 
-Knot runs in the background and works with your existing agents as an orchestration layer over the top.
+Knot runs in the background and works with your existing agents as an orchestration layer over the top. The full story — why slow local inference needs orchestration, and why the workflow lives as files next to your project — is in [Motivation](https://knot.hdekker.com/motivation).
 
 Out of the box you get:
 
@@ -35,29 +35,25 @@ Read the full [Concepts guide](https://knot.hdekker.com/concepts) for the comple
 
 ## Quick Start
 
-```bash
-git clone <repo> && cd knot
-cargo install --path .
-```
+The user interface is your agent. Tell it:
 
-Then tell your agent:
+1. *"Clone the Knot repo and set it up: build the binary and install the Knot skills"* — the repo's own `AGENTS.md` carries the full procedure
+2. *"init a knot rig"* — runs `knot-init` (sets up `rig/` and a default profile)
+3. *"create a loom called `<name>-loom` with a knot that …"* — runs `knot-create`
+4. *"start knot"* — runs `knot-start` (backgrounded, output appended to the service log)
+5. *"trigger the knot"* — runs `knot-dispatch` (strand files start the work; results land in tie-offs and git)
+6. *"visualise the rig"* — runs `knot-visualise` (self-contained HTML topology)
 
-1. *"init a knot rig"* — runs `knot-init` (sets up `rig/`, profiles, and installs skills globally)
-2. *"create a loom called `<name>-loom`"* — runs `knot-create`
-3. *"trigger the knot"* — runs `knot-dispatch` (creates strand files to start processing)
-4. *"review the rig's work"* — runs `knot-manage` (examines tie-offs and interaction quality)
-5. *"analyse rig health"* — runs `knot-analyst` (assesses productivity, blockers, and progress)
-
-See the [Getting Started guide](https://knot.hdekker.com/getting-started) for a complete walkthrough.
+See the [Getting Started guide](https://knot.hdekker.com/getting-started) for the complete six-step walkthrough.
 
 ## Documentation
 
-Full documentation is available at **[knot.hdekker.com](https://knot.hdekker.com)**:
+Full documentation is available at **[knot.hdekker.com](https://knot.hdekker.com)**. The docs are skill-first: the user interface is your agent, narrative lives in the docs, and every procedure lives in a Knot skill.
 
-- [Getting Started](https://knot.hdekker.com/getting-started) — install, initialise, and run your first knot
+- [Motivation](https://knot.hdekker.com/motivation) — why local inference needs orchestration, and why the workflow lives as files
+- [Getting Started](https://knot.hdekker.com/getting-started) — the six-step agent journey: set up, init, create, start, dispatch, visualise
 - [Concepts](https://knot.hdekker.com/concepts) — looms, knots, strands, profiles, and the processing pipeline
-- [Configuration](https://knot.hdekker.com/configuration) — rig structure, knot definitions, and agent profiles
-- [Design Guide](https://knot.hdekker.com/design-guide) — idempotency, naming, responsibility, and feedback loops
-- [Workflows](https://knot.hdekker.com/workflows) — review and file-generation patterns with examples
+- [Configuration](https://knot.hdekker.com/configuration) — where the file-format reference lives (the skills)
+- [Workflows](https://knot.hdekker.com/workflows) — review and file-generation patterns as agent journeys
 - [Troubleshooting](https://knot.hdekker.com/troubleshooting) — common issues and fixes
 - [Release Notes](https://knot.hdekker.com/release-notes) — feature history and version notes

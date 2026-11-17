@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """knot-lint — static rig consistency audit (advisory).
 
-Runs the five check families of the behaviour-in-skill rule over a rig
-directory and emits an advisory report. Report only: it never modifies
+Runs the six check families of the behaviour-in-skill rule over a rig
+directory (plus a docs tree, family 6) and emits an advisory report. Report only: it never modifies
 anything in the audited rig; rectification is a separate, user-walked act.
 
 Check families:
@@ -16,11 +16,18 @@ Check families:
   5. Naming leg        — the shared-document table classified
                          state/log/doc (skill-data-filenames /
                          project-lint-files defect family)
+  6. Docs drift        — procedural content in the docs/ tree: skill
+                         deploy-loop copies (the canonical loop lives
+                         in AGENTS.md only), frontmatter field
+                         reference tables (the source is the
+                         knot-create skill), and skill lists naming a
+                         skill that does not exist in the skills dir
 
 Stdlib only. Does not require the Knot service to be running.
 
 Usage:
   python3 knot-lint.py RIG_DIR [--project-dir DIR] [--report PATH] [--json]
+                               [--docs DIR | --no-docs] [--skills-dir DIR]
   python3 knot-lint.py --selftest [FIXTURES_DIR]
 
 Exit codes: 0 = no FAIL findings, 1 = FAILs present, 2 = usage error.
@@ -151,6 +158,94 @@ def scan_rig(rig_dir):
 
 
 DOC_REF = re.compile(r"project/[A-Za-z0-9_\-./]*?[A-Za-z0-9_\-]\.md")
+
+# --- family 6: docs drift ------------------------------------------
+# A skill-name token in prose. Tokens directly followed by `.` (a file
+# like `knot-service.log`) or `/` (a path segment) are not skill
+# mentions. Used only on skill-list-looking lines (>= 2 distinct
+# knot-* tokens, or a table row / bullet naming a bolded skill).
+SKILL_TOKEN_RX = re.compile(r"(\bknot-[a-z][a-z0-9-]*[a-z0-9])\b(?![./-])")
+# A fenced code block reproducing the skill deploy/verify loop — the
+# canonical loop lives in the repository's AGENTS.md and nowhere else.
+DEPLOY_LOOP_RX = re.compile(r"\bfor\s+\w+\s+in\s+[^\n]*\bknot-")
+
+
+def _is_deploy_fence(fence):
+    if DEPLOY_LOOP_RX.search(fence):
+        return True
+    return ("skills-library" in fence
+            and re.search(r"\bknot-[a-z]", fence)
+            and re.search(r"\b(cp|diff|mkdir)\b", fence))
+
+
+def check_docs(docs_dir, known_skills):
+    """Family 6 — docs drift. Advisory checks over a docs tree:
+
+    K6A (FAIL) a fenced bash block reproducing the skill deploy/verify
+            loop (AGENTS.md is its single canonical copy — any copy
+            here is the drift this family exists to catch).
+    K6B (WARN) a frontmatter field reference table (a `Field` /
+            `Required` table row) — the format reference lives in the
+            knot-create skill.
+    K6C (WARN) a skill-list line naming a skill absent from
+            known_skills (when a skills dir is available).
+    """
+    findings = []
+    for root, dirs, files in os.walk(docs_dir):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for name in sorted(files):
+            if not name.endswith(".md"):
+                continue
+            path = os.path.join(root, name)
+            rel = os.path.relpath(path, docs_dir).replace(os.sep, "/")
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            for fence in re.findall(r"```.*?```", text, flags=re.S):
+                if _is_deploy_fence(fence):
+                    findings.append({
+                        "family": 6, "code": "K6A", "severity": "FAIL",
+                        "subject": rel,
+                        "detail": "fenced block reproduces the skill "
+                                  "deploy/verify loop",
+                        "rectification": "Delete the copy — the canonical "
+                                         "loop lives in the repository's "
+                                         "AGENTS.md; docs point the agent "
+                                         "at the repo instead"})
+                    break  # one finding per file
+            for line in text.splitlines():
+                if (line.lstrip().startswith("|")
+                        and re.search(r"\bField\b", line)
+                        and re.search(r"\bRequired\b", line)):
+                    findings.append({
+                        "family": 6, "code": "K6B", "severity": "WARN",
+                        "subject": rel,
+                        "detail": "frontmatter field reference table in "
+                                  "docs (`Field` / `Required` columns)",
+                        "rectification": "Remove the table — the knot/"
+                                         "profile format reference lives "
+                                         "in the knot-create skill; link "
+                                         "it"})
+                    break  # one finding per file
+            if known_skills is None:
+                continue
+            unknown = set()
+            for line in text.splitlines():
+                tokens = set(SKILL_TOKEN_RX.findall(line))
+                if len(tokens) < 2 and not re.match(
+                        r"\s*(?:\|\s*\*\*|-+\s+\*\*)knot-", line):
+                    continue
+                unknown |= {t for t in tokens if t not in known_skills}
+            if unknown:
+                findings.append({
+                    "family": 6, "code": "K6C", "severity": "WARN",
+                    "subject": rel,
+                    "detail": "skill mentions absent from the skills "
+                              "tree: " + ", ".join(f"`{u}`" for u in sorted(unknown)),
+                    "rectification": "Fix the name or drop it — a doc "
+                                     "naming a retired/renamed skill is "
+                                     "drift (the deploy-loop lists this "
+                                     "family retired are exactly this)"})
+    return findings
 # Static emission evidence. Event names are CamelCase — the captures are
 # case-sensitive; `event: None` is the "emit nothing" sentinel and is
 # filtered at collection time.
@@ -428,7 +523,19 @@ def render(result, thresholds):
                          f"| {x['editors']} | {note} |")
     else:
         lines.append("Nothing to classify (empty shared table).")
-    lines += ["", "## 8. Provenance", "",
+    docs = result.get("docs_findings", [])
+    if result.get("docs_dir"):
+        lines += ["", "## 8. Check 6 — docs drift (procedure copies in the docs tree)", "",
+                  f"**Docs dir:** `{result['docs_dir']}`", ""]
+        if docs:
+            lines += ["| Sev | Code | File | Detail | Rectification |",
+                      "|-----|------|------|--------|---------------|"]
+            for x in sorted(docs, key=lambda x: (x["code"], x["subject"])):
+                lines.append(f"| **{x['severity']}** | {x['code']} | `{x['subject']}` "
+                             f"| {x['detail']} | {x['rectification']} |")
+        else:
+            lines.append("No deploy-loop copies, field tables, or stale skill lists.")
+    lines += ["", "## 9. Provenance", "",
               f"- Thresholds from the measurable boundary (knot-design v1.7.1, "
               f"calibrated plan 098 phase 1): {json.dumps(thresholds)}",
               "- Editor/reader split: line-wording heuristic (writer verbs on the "
@@ -441,8 +548,11 @@ def render(result, thresholds):
 
 # --- selftest ----------------------------------------------------------
 # The golden finding set for references/fixtures/bad-rig (the good rig's
-# golden is the empty set). Selftest runs the audit over the on-disk
-# fixture trees and diffs against these.
+# golden is the empty set), plus the K6 docs fixtures: good-docs (clean
+# narrative docs) and bad-docs (one file carrying the retired deploy-
+# loop copy, one carrying a frontmatter field table + a stale skill
+# mention). Selftest runs the audits over the on-disk fixture trees and
+# diffs against these.
 
 GOOD_GOLDEN = {"findings": [], "family2": [], "family5": []}
 BAD_GOLDEN = {
@@ -474,6 +584,21 @@ BAD_GOLDEN = {
         {"doc": "project/shared/ledger.md", "cls": "state"},
     ],
 }
+
+
+# K6 docs fixtures: the fixture skills tree is a fixed name set (the
+# fixtures must not read the real .agents/skills dir).
+FIXTURE_SKILLS = {"knot", "knot-init", "knot-create", "knot-start",
+                  "knot-dispatch", "knot-visualise"}
+GOOD_DOCS_GOLDEN = []
+BAD_DOCS_GOLDEN = [
+    {"family": 6, "code": "K6A", "severity": "FAIL",
+     "subject": "getting-started.md"},
+    {"family": 6, "code": "K6B", "severity": "WARN",
+     "subject": "reference.md"},
+    {"family": 6, "code": "K6C", "severity": "WARN",
+     "subject": "reference.md"},
+]
 
 
 def finding_key(x):
@@ -510,13 +635,26 @@ def selftest(fixtures_dir):
         if not golden["findings"] and "No findings." not in report:
             failures.append(f"{name} report missing 'No findings.'")
 
+    # K6 docs fixtures
+    for name, golden in (("good-docs", GOOD_DOCS_GOLDEN),
+                         ("bad-docs", BAD_DOCS_GOLDEN)):
+        docs = os.path.join(fixtures_dir, name)
+        if not os.path.isdir(docs):
+            failures.append(f"docs fixture tree missing: {docs}")
+            continue
+        got = sorted(finding_key(x) for x in check_docs(docs, FIXTURE_SKILLS))
+        exp = sorted(finding_key(x) for x in golden)
+        if got != exp:
+            failures.append(f"{name} docs findings mismatch:\n  expected {exp}\n  got      {got}")
+
     if failures:
         print("SELFTEST FAIL")
         for x in failures:
             print(" -", x)
         return 1
     print("selftest: OK (good rig: 0 findings; bad rig: "
-          f"{len(BAD_GOLDEN['findings'])} findings, exact match)")
+          f"{len(BAD_GOLDEN['findings'])} findings, exact match; "
+          "good docs: 0; bad docs: 3, exact match)")
     return 0
 
 
@@ -526,6 +664,14 @@ def main(argv=None):
     ap.add_argument("--project-dir", default=None,
                     help="project/ document tree (default: auto — the rig dir "
                          "itself if it holds project/, else the parent's)")
+    ap.add_argument("--docs", default=None,
+                    help="docs tree for the K6 docs-drift check (default: "
+                         "auto — a docs/ directory beside the rig)")
+    ap.add_argument("--no-docs", action="store_true",
+                    help="skip the K6 docs-drift check")
+    ap.add_argument("--skills-dir", default=None,
+                    help="skills tree for K6C (default: auto — .agents/skills "
+                         "beside the docs dir's project root)")
     ap.add_argument("--report", default=None, help="also write the report here")
     ap.add_argument("--json", action="store_true", help="emit JSON to stdout")
     ap.add_argument("--selftest", nargs="?", const="auto", default=None,
@@ -554,6 +700,30 @@ def main(argv=None):
                 if os.path.isdir(os.path.join(parent, "project")) else None
     rig_name = os.path.basename(os.path.abspath(rig_dir))
     result = audit(rig_dir, project_dir, rig_name)
+
+    # --- family 6: docs drift (optional, over the docs tree) --------
+    docs_dir = None
+    if not args.no_docs:
+        parent = os.path.dirname(os.path.abspath(rig_dir))
+        docs_dir = args.docs or os.path.join(parent, "docs")
+        if not os.path.isdir(docs_dir):
+            docs_dir = None
+    if docs_dir:
+        skills_dir = args.skills_dir
+        if skills_dir is None:
+            guess = os.path.join(os.path.dirname(os.path.abspath(docs_dir)),
+                                 ".agents", "skills")
+            skills_dir = guess if os.path.isdir(guess) else None
+        known = None
+        if skills_dir:
+            known = {d for d in os.listdir(skills_dir)
+                     if os.path.isdir(os.path.join(skills_dir, d))
+                     and not d.startswith(".")}
+        docs_findings = check_docs(docs_dir, known)
+        result["docs_findings"] = docs_findings
+        result["docs_dir"] = os.path.abspath(docs_dir)
+        result["findings"].extend(docs_findings)
+
     if args.json:
         print(json.dumps(result, indent=2))
     else:

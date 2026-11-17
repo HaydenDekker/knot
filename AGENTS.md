@@ -120,6 +120,16 @@ The `knot-init` skill also performs this installation automatically
 
 This project maintains agent skills in `.agents/skills/`. Pi discovers these as project-local skills, which override any same-named global skills in `~/.agents/skills/`.
 
+> **Docs are the journey; skills are the procedure.** The `docs/`
+> tree is the agent-facing user journey (plan
+> `project/plans/user-documentation-skill-first.md`): each doc step
+> names the ask and the skill — it never restates skill procedure. No
+> skill deploy loops, frontmatter field tables, or error-handling
+> tables in `docs/` — the skill-deployment section above is the
+> single canonical copy of the deploy/verify loop, and the knot/
+> profile format reference lives in `knot-create`. The `knot-lint`
+> K6 docs-drift check family flags copies.
+
 ### Production skill locations (`~/.agents/`)
 
 Deployed skills live in the personal skills repository at `~/.agents/`:
