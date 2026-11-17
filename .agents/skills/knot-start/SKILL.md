@@ -4,8 +4,8 @@ description: "Start, stop, restart, and supervise the Knot service the way an ag
 license: MIT
 metadata:
   author: Knot Team
-  version: "1.2.0"
-  compatibility: "Knot 0.64.0+"
+  version: "1.3.0"
+  compatibility: "Knot 0.68.0+"
 ---
 
 # Knot Start Skill
@@ -158,9 +158,10 @@ inert and may be deleted.)
 
 1. Knot binary available — installed (`cargo install --path .` → `knot`)
    or built in the Knot source tree (`./target/debug/knot`).
-2. The rig is initialised (see `knot-init`). A missing rig is *not* an
-   error for the default rig — Knot creates `rig/` on start — but an
-   agent should expect `knot-init` to have run first.
+2. The rig is initialised (see `knot-init`). Since Knot 0.68.0 the
+   service **never creates** — a missing rig or a rig name matching no
+   directory is a hard error, and creation is `knot init`'s act.
+   Expect `knot-init` to have run first.
 3. CWD is the project root (the directory containing `rig/`).
 
 ---
@@ -171,8 +172,11 @@ inert and may be deleted.)
 
 | Launch | Rig dir | Runtime root (log goes here) |
 |--------|---------|------------------------------|
-| `knot` (default) | `rig/` | `tie-offs/rig/` |
-| `knot dev-rig` | `dev-rig/` | `tie-offs/dev-rig/` |
+| `knot start` (nameless) | auto-discovered; falls back to `rig/` | `tie-offs/<rig>/` |
+| `knot dev-rig` (must exist) | `dev-rig/` | `tie-offs/dev-rig/` |
+
+A bare `knot` prints help and touches nothing (since Knot 0.68.0) —
+the service is always an explicit `start` or a rig name.
 
 ```bash
 RIG=rig                                   # or: dev-rig
@@ -236,13 +240,13 @@ queue are project history by design.
 Installed binary:
 
 ```bash
-nohup knot >> "$RUNTIME/knot-service.log" 2>&1 &
+nohup knot start >> "$RUNTIME/knot-service.log" 2>&1 &
 echo $! > "$RUNTIME/knot-service.pid"
 ```
 
 **`echo $!` must be the very next statement after the backgrounded
 command.** If the launch is chained with `&&` (e.g.
-`cd proj && nohup knot >> log 2>&1 &`), the `&` backgrounds the whole
+`cd proj && nohup knot start >> log 2>&1 &`), the `&` backgrounds the whole
 chain and `$!` is the *wrapper shell* — the pidfile then points at a bash
 process and the real Knot process is left uncontrollable (observed:
 `ps -o comm= -p $(cat …/knot-service.pid)` returned `bash`, and
@@ -374,7 +378,7 @@ directory it owns before signalling it.
 
 ```bash
 # stop (above), then start
-nohup knot >> "$RUNTIME/knot-service.log" 2>&1 &
+nohup knot start >> "$RUNTIME/knot-service.log" 2>&1 &
 echo $! > "$RUNTIME/knot-service.pid"
 ```
 
@@ -467,6 +471,9 @@ and must be controlled, restart it through this skill.
 |----------|--------|
 | `state.json` missing right after start | `tail -40` the service log — usually a rig-discovery error or an unwritable path |
 | "multiple rigs found" | Ask the user which rig; launch with `knot <rig-name>` |
+| "no rig './<name>'" | The name matches no existing rig directory (a typo like `knot status`, or a rig not yet created). Nothing was written — ask the user; create with `knot init <name>` only when creation is the intent |
+| "no rigs found … nothing to start" | No `*-rig` directory and no `./rig` in the CWD — wrong directory, or run `knot-init` (creation is `knot init`, never a launch) |
+| bare `knot` printed help | Correct behaviour since 0.68.0 — launch with `knot start` or `knot <rig-name>` |
 | `knot: command not found` | Build/install (`cargo build` in the Knot tree, or `cargo install --path .`) and use `./target/debug/knot` |
 | pidfile exists, pid dead | Service died — read the log tail, then restart (keep the log; do not truncate) |
 | pidfile pid alive but `comm` is not `knot` | `$!` was captured after a `&&` chain, so it recorded the wrapper shell. Find the real service (`pgrep -x knot` + `ls -l /proc/<pid>/cwd`), SIGINT the wrapper's children as needed, and relaunch with `echo $!` on its own line |
@@ -482,7 +489,7 @@ and must be controlled, restart it through this skill.
 ```bash
 # Start (append the service log, record the pid)
 RUNTIME=tie-offs/rig; mkdir -p "$RUNTIME"
-nohup knot >> "$RUNTIME/knot-service.log" 2>&1 &
+nohup knot start >> "$RUNTIME/knot-service.log" 2>&1 &
 echo $! > "$RUNTIME/knot-service.pid"
 ps -o pid=,comm= -p "$(cat "$RUNTIME/knot-service.pid")"   # must print `knot`
 
@@ -502,7 +509,7 @@ for p in $(pgrep -x knot); do echo "$p $(readlink /proc/$p/cwd)"; done
 
 # Restart
 kill -INT "$(cat tie-offs/rig/knot-service.pid)"; sleep 6
-nohup knot >> tie-offs/rig/knot-service.log 2>&1 &
+nohup knot start >> tie-offs/rig/knot-service.log 2>&1 &
 echo $! > tie-offs/rig/knot-service.pid
 
 # Named rig

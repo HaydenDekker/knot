@@ -17,9 +17,22 @@ Usage: knot [OPTIONS] [COMMAND] [rig-name]
 
 A local agent orchestration service.
 
+With no command, `knot` prints this help and touches nothing.
+
 Commands:
+  start [rig-name]  Run the service. Nameless = auto-discovery; a
+                    rig name must match an existing rig directory.
+  init [rig-name]   Create a new rig (directory + agent config +
+                    model registry + its own git repository); does
+                    NOT start the service. Default name: `rig`.
+                    The only creation act — the service never does.
   share <rig-name>  Package rig looms and profiles into a .zip
   step              Process exactly one queued event, then exit
+
+A bare rig-name positional is a launch shortcut:
+`knot dev-rig` is `knot start dev-rig` — validated the same way.
+`./name` addresses a path directly, bypassing command-word
+shadowing (e.g. a rig literally named `start`: `knot ./start`).
 
 Options:
   -V, --version     Print version
@@ -33,22 +46,26 @@ step options (only valid after `step`):
                     filename
 
 Arguments:
-  <rig-name>        Start with the named rig directory
-                    (e.g. `knot dev-rig` uses `./dev-rig/`)
+  <rig-name>        An existing rig directory (e.g. `knot dev-rig`
+                    uses `./dev-rig/`). A name that matches nothing
+                    is refused with nothing written — create rigs
+                    explicitly with `knot init`.
 
-If no rig-name is given, Knot auto-discovers `*-rig` directories
-in the current working directory:
-  - Zero matches  → creates `rig/` and uses it
+A nameless `knot start` auto-discovers `*-rig` directories in the
+current working directory:
+  - Zero matches  → uses `./rig` if it exists, otherwise error
+                    (create with `knot init`)
   - One match     → uses that rig
   - Multiple      → error (specify one explicitly)
 
-`step` rig discovery is stricter: zero matches is an error (no
-implicit `rig/` creation) and multiple matches is an error.
+`step` rig discovery is stricter: zero matches is an error and
+multiple matches is an error; `--rig` must name an existing rig.
 
 Exit codes (all commands):
   0  success (for `step`: an event was processed, or the queue was
      empty)
-  1  error (unknown event, multiple rigs, processing failure, ...)
+  1  error (no such rig, unknown event, multiple rigs, processing
+     failure, ...)
 "  
     );
 }

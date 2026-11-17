@@ -4,8 +4,8 @@ description: "Record format changes between Knot binary versions. When a project
 license: MIT
 metadata:
   author: Knot Team
-  version: "1.33.0"
-  compatibility: "Knot 0.41.0+ (changelog through 0.67.0; skill-convention entries noted as such)"
+  version: "1.34.0"
+  compatibility: "Knot 0.41.0+ (changelog through 0.68.0; skill-convention entries noted as such)"
 ---
 
 # Knot Update Skill
@@ -56,6 +56,41 @@ This skill ensures:
 
 Entries are listed newest first. Each entry specifies the Knot version,
 date, and migration instructions for affected document types.
+
+---
+
+### Explicit CLI Command Grammar — `knot init`, Validated Rig Names (Knot 0.68.0, 2026-11-17)
+
+**What changed:** the service is no longer the invisible default
+command, and no launch path creates a rig any more (closes ISSUE-003:
+`knot status` used to bootstrap a rogue `./status/` rig — git repo,
+config, watcher, service).
+
+- `knot` (bare) prints help and touches nothing.
+- `knot start [rig-name]` runs the service; nameless = `*-rig`
+  auto-discovery with an `./rig` fallback (zero matches → error).
+- `knot <rig-name>` still launches, but the name **must match an
+  existing rig directory**; a miss exits 1 with nothing written.
+- `knot init [rig-name]` is the single creation act (directory +
+  agent-config seed + model-registry seed + the rig's own git repo);
+  it does not start the service. Rig names are single directory
+  names (absolute paths, `..`, and separators refused).
+- `knot step --rig <missing>` now refuses instead of creating.
+- `./name` addresses a path directly, bypassing command-word
+  shadowing (a rig literally named `start`: `knot ./start`).
+
+**Document format:** unchanged — no profile, knot, or loom edits are
+required. This is a **launcher** migration:
+
+| Old invocation | New invocation |
+|---|---|
+| `knot` (boot the default rig) | `knot start` (or `knot rig` once `./rig` exists) |
+| `knot dev-rig` | unchanged (must exist now) |
+| relied on a typo'd/missing name creating a rig | `knot init <name>`, then `knot start <name>` |
+
+Scripts and pidfile recipes that launch bare `knot` must add the
+`start` verb (`nohup knot start >> …`). The `knot-start` skill (1.3.0)
+and `knot-init` skill (4.16.0) carry the updated acts.
 
 ---
 

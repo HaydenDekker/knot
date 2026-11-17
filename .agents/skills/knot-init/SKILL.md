@@ -4,7 +4,7 @@ description: "Initialise a Knot rig in the current directory. Detects if a rig e
 license: MIT
 metadata:
   author: Knot Team
-  version: "4.15.0"
+  version: "4.16.0"
   compatibility: "Knot 0.66.0+"
 ---
 
@@ -72,6 +72,14 @@ When asked to initialise a Knot rig:
      is initialised.
    - If the file does not exist, Knot may not be running or the rig has
      not been initialised yet.
+
+1b. **If the rig directory does not exist** (default: `rig/`), create
+    it with the binary's creation act — run `knot init` (or
+    `knot init <rig-name>`) in the project directory. It seeds the rig
+    directory (agent config, model registry, its own git repository)
+    and **does not start the service**. Since Knot 0.68.0 the service
+    never creates a rig: a launch with a missing rig refuses and writes
+    nothing.
 
 2. **If Knot is NOT running**:
    - Check if `tie-offs/<rig>/state.json` exists:

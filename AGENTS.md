@@ -23,11 +23,15 @@ cargo build
 ## Running
 
 ```bash
-cargo run
+cargo run -- start
 ```
 
+> Since Knot 0.68.0 a bare `cargo run` (bare `knot`) only prints help —
+> the service is always explicit (`start`, or an existing rig name),
+> and creation is `knot init`.
+
 > Agents should start the service through the `knot-start` skill instead
-> of a foreground `cargo run`: it backgrounds the process and **appends**
+> of a foreground `cargo run -- start`: it backgrounds the process and **appends**
 > its output to `tie-offs/<rig>/knot-service.log`, the durable service
 > log (single-line `[KNOT][EVENT]` / `[KNOT][STATE]` records; since
 > Knot 0.41.0 there are no per-run log files, and nothing is cleared
@@ -39,8 +43,8 @@ cargo run
 > elsewhere. Verify changes with `cargo test` / `cargo clippy` and the
 > mock-CLI test harness instead.
 
-A foreground `cargo run` opens no network port — the filesystem is the
-control and observability interface.
+A foreground `cargo run -- start` opens no network port — the
+filesystem is the control and observability interface.
 
 ## Installing
 
