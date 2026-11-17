@@ -64,7 +64,37 @@ service ran until it was aborted. Both directories were removed by hand.
   (fresh-project bootstrap).
 - The multiple-rigs error — already a hard error; fine as is.
 
-## 5. Remediation options (ruling needed — cheapest first)
+## 5. Ruling (owner, 2026-11-17) — the options below are SUPERSEDED
+
+**Ruling: subcommand-shape explicit grammar** — plan
+[106-explicit-cli-command-grammar](../plans/106-explicit-cli-command-grammar/explicit-cli-command-grammar-plan.md).
+The incident's root is the **invisible default command**: the service
+boots from a bare or any-word positional that is never validated.
+Options 1–3 patch the symptom; the ruling removes the grammar that
+permits it:
+
+- `knot` (bare) → print help, exit 0, touch nothing;
+- `knot start [rig-name]` → run the service (nameless = auto-discovery;
+  zero `*-rig` matches fall back to `./rig` if it exists, else error →
+  `knot init` — the §4 zero-arg-creation carve-out is **explicitly
+  superseded** by this ruling);
+- `knot <rig-name>` → the service with `./<rig-name>`, **only if it
+  exists** — otherwise exit 1, nothing written;
+- `knot init [rig-name]` → the **single narrated creation act** (dir +
+  config + git init; default name `rig`; does not start the service);
+- `knot step --rig <missing>` → same refusal (the hole measured beyond
+  this issue: "strict" step passed a blind `Named` into full
+  `run_startup`);
+- path hygiene: rig names are single path components (absolute, `..`,
+  `a/b` refused); `./name` is the launch-side escape hatch past command
+  -word shadowing;
+- any `run_startup` dir creation still narrates (option 1 kept as the
+  safety net).
+
+Breaking change → v0.68.0 with a `knot-update` migration entry. The
+deny-list (option 3) survives only as hint text, never as a guard.
+
+### Original options (pre-ruling, for the record)
 
 1. **Narrate, don't block (minimum):** at service boot with an explicit
    positional name whose directory did not exist, print an unmistakable
@@ -85,8 +115,8 @@ service ran until it was aborted. Both directories were removed by hand.
    `restart`, `help`), error with a hint. Cheap but whack-a-mole; pair
    with 1 or 2, not a standalone fix.
 
-**Recommendation:** 2 (with a test in `tests/rig_cli.rs`), and 1 kept as
-the safety net for the zero-arg `rig/` path.
+**Recommendation (pre-ruling):** 2, with 1 as safety net — see the
+ruling above for what landed instead.
 
 **Verification pane:** `knot status` in a project with one or more
 existing rigs → non-zero exit, no directory created, no service boot;
