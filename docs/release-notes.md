@@ -1,5 +1,39 @@
 # Release Notes
 
+## v0.69.0 — 2026-11-20
+
+### Breaking — Frozen System-Prompt Artifacts Are Opt-In (Plan 107)
+
+The per-session frozen system-prompt artifact (Knot 0.66.0: the
+composed prompt written to `tie-offs/<rig>/system-prompts/<session-id>.md`
+and handed to the adapter via `--append-system-prompt <artifact>`) was
+a **debugging surface** polluting the tie-off runtime tree (measured:
+575 files in one rig). Knot 0.69.0 disables it by default:
+
+- **Absent (the default) → nothing is written.** No
+  `--session-id`/`--append-system-prompt` spawn args, no
+  `PROMPT-FROZEN` record. The adapters inline-compose the **identical**
+  prompt string — compaction survival (0.66.0) is unchanged, and the
+  drift check (`PROMPT-DRIFT`) is wired off the instruction render, not
+  the file, so it works with the artifacts disabled.
+- **New rig-config key** — `system-prompt-artifact-dir` in
+  `.workspace-agent-config.yaml`: the directory the artifacts are
+  written to (absolute path, relative to the rig directory, or `~/...`;
+  `http(s)://` and `file://` refused — local-first). Unresolvable
+  values warn (`type=CONFIG source=prompt-artifact-dir`) and stay
+  disabled; the run never fails over them.
+- **The tie-off runtime root is clean again** — Knot no longer writes
+  `tie-offs/<rig>/system-prompts/`. At startup, an existing one fires a
+  one-time `retired-layout` service note (nothing is deleted by Knot).
+
+**Migration:** rigs that keep the artifacts for debugging: add
+`system-prompt-artifact-dir: <dir>` to the rig config (e.g.
+`~/.cache/knot/<rig>/system-prompts`), outside the tie-off tree. Delete
+the stale directory once inspected:
+`rm -r tie-offs/<rig>/system-prompts`. No profile, knot, or loom edits
+— the key is additive and unmodified rigs simply stop producing the
+files. See the `knot-update` skill (1.35.0) for the full note.
+
 ## v0.68.0 — 2026-11-17
 
 ### Breaking — Explicit CLI Command Grammar (Plan 106 — ISSUE-003)

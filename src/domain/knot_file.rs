@@ -256,6 +256,66 @@ pub fn derive_tieoff_path(
     derive_runtime_root(rig).join(loom_id)
 }
 
+/// Resolve the rig-config `system-prompt-artifact-dir` value (plan 107)
+/// into the directory the frozen per-session system-prompt artifacts are
+/// written to.
+///
+/// Returns `(directory, warning)`: `directory` is `None` when the
+/// artifacts stay disabled (every refusal path — `None` input is the
+/// caller's, an unresolvable value lands here), and `warning` is the
+/// `type=CONFIG source=prompt-artifact-dir` detail to narrate (if any).
+/// Resolution conventions match the instruction links (absolute paths
+/// as-is, relative paths against the rig directory, `~/...` expanded to
+/// `$HOME`); `file://` URLs are refused (this key names a directory, not
+/// a file) and `http(s)://` is refused — local-first.
+///
+/// The directory's existence is NOT checked here — `create_dir_all` at
+/// write time owns that (a write failure falls back to the adapters'
+/// inline composition, non-fatal, as before).
+pub fn resolve_prompt_artifact_dir(
+    value: Option<&str>,
+    rig_dir: &std::path::Path,
+    home: Option<&std::path::Path>,
+) -> (Option<std::path::PathBuf>, Option<String>) {
+    let value = match value {
+        Some(v) if !v.trim().is_empty() => v,
+        _ => return (None, None),
+    };
+    if value.starts_with("http://") || value.starts_with("https://") {
+        return (
+            None,
+            Some(format!(
+                "'{}' uses http(s) — only local directories are supported (absolute, relative to the rig directory, or ~/...); the prompt artifacts stay disabled",
+                value
+            )),
+        );
+    }
+    if value.starts_with("file://") {
+        return (
+            None,
+            Some(format!(
+                "'{}' uses a file:// URL — this key names a directory, not a file (use an absolute path, a rig-relative path, or ~/...); the prompt artifacts stay disabled",
+                value
+            )),
+        );
+    }
+    if let Some(rest) = value.strip_prefix("~/") {
+        return match home {
+            Some(h) => (Some(h.join(rest)), None),
+            None => (
+                None,
+                Some(format!(
+                    "'{}' uses ~/ but $HOME is not set; the prompt artifacts stay disabled",
+                    value
+                )),
+            ),
+        };
+    }
+    let p = std::path::PathBuf::from(value);
+    let dir = if p.is_relative() { rig_dir.join(p) } else { p };
+    (Some(dir), None)
+}
+
 /// Extract the YAML frontmatter and optional body from a markdown file.
 ///
 /// Returns a tuple of `(yaml_text, body)` where `yaml_text` is the content
@@ -721,6 +781,107 @@ Review the document
     fn derive_runtime_root_rig_at_filesystem_root() {
         let root = derive_runtime_root(Path::new("/"));
         assert_eq!(root, PathBuf::from("/tie-offs"));
+    }
+
+    // ── Frozen system-prompt artifact dir resolution (plan 107) ──────
+
+    /// Absent key (the default) → disabled, no warning.
+    #[test]
+    fn resolve_prompt_artifact_dir_absent_is_disabled() {
+        let (dir, warning) =
+            resolve_prompt_artifact_dir(None, Path::new("/w/rig"), None);
+        assert!(dir.is_none());
+        assert!(warning.is_none());
+    }
+
+    /// Empty/whitespace value → disabled, no warning (same as absent).
+    #[test]
+    fn resolve_prompt_artifact_dir_blank_is_disabled() {
+        let (dir, warning) =
+            resolve_prompt_artifact_dir(Some("   "), Path::new("/w/rig"), None);
+        assert!(dir.is_none());
+        assert!(warning.is_none());
+    }
+
+    /// Absolute paths are used as-is.
+    #[test]
+    fn resolve_prompt_artifact_dir_absolute() {
+        let (dir, warning) = resolve_prompt_artifact_dir(
+            Some("/tmp/knot-prompts"),
+            Path::new("/w/rig"),
+            None,
+        );
+        assert_eq!(dir, Some(PathBuf::from("/tmp/knot-prompts")));
+        assert!(warning.is_none());
+    }
+
+    /// Relative paths resolve against the rig directory (matching the
+    /// instruction-link conventions).
+    #[test]
+    fn resolve_prompt_artifact_dir_relative_to_rig() {
+        let (dir, warning) = resolve_prompt_artifact_dir(
+            Some("prompts"),
+            Path::new("/w/rig"),
+            None,
+        );
+        assert_eq!(dir, Some(PathBuf::from("/w/rig/prompts")));
+        assert!(warning.is_none());
+    }
+
+    /// `~/...` expands to $HOME.
+    #[test]
+    fn resolve_prompt_artifact_dir_tilde_expands() {
+        let (dir, warning) = resolve_prompt_artifact_dir(
+            Some("~/.cache/knot/rig/prompts"),
+            Path::new("/w/rig"),
+            Some(Path::new("/home/user")),
+        );
+        assert_eq!(
+            dir,
+            Some(PathBuf::from("/home/user/.cache/knot/rig/prompts"))
+        );
+        assert!(warning.is_none());
+    }
+
+    /// `~/...` without $HOME → disabled with a warning.
+    #[test]
+    fn resolve_prompt_artifact_dir_tilde_without_home_warns() {
+        let (dir, warning) =
+            resolve_prompt_artifact_dir(Some("~/prompts"), Path::new("/w/rig"), None);
+        assert!(dir.is_none());
+        assert!(
+            warning.as_deref().unwrap().contains("$HOME"),
+            "warning names the missing $HOME: {warning:?}"
+        );
+    }
+
+    /// http(s) is refused with a warning (local-first).
+    #[test]
+    fn resolve_prompt_artifact_dir_http_refused() {
+        for scheme in ["http://x/prompts", "https://x/prompts"] {
+            let (dir, warning) =
+                resolve_prompt_artifact_dir(Some(scheme), Path::new("/w/rig"), None);
+            assert!(dir.is_none());
+            assert!(
+                warning.as_deref().unwrap().contains("http(s)"),
+                "warning names the refusal: {warning:?}"
+            );
+        }
+    }
+
+    /// file:// is refused (the key names a directory, not a file).
+    #[test]
+    fn resolve_prompt_artifact_dir_file_url_refused() {
+        let (dir, warning) = resolve_prompt_artifact_dir(
+            Some("file:///tmp/prompts"),
+            Path::new("/w/rig"),
+            None,
+        );
+        assert!(dir.is_none());
+        assert!(
+            warning.as_deref().unwrap().contains("file://"),
+            "warning names the refusal: {warning:?}"
+        );
     }
 
     #[test]

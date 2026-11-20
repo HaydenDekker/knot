@@ -1087,10 +1087,15 @@ fn migrate_legacy_rig_layout(rig_dir: &StdPath) {
 /// unified `tie-offs.log` and payload-bearing queue entries replaced
 /// them. This function logs one `[KNOT][CONFIG]` deprecation line per
 /// artefact found — no backfill, no read of the content; the old files
-/// stay where they are and git history owns them.
-fn detect_retired_layout_artifacts(runtime_root: &StdPath) {
+/// stay where they are and git history owns them. Returns the narrated
+/// detail lines (in discovery order) so tests can assert on them
+/// without capturing stderr.
+fn detect_retired_layout_artifacts(
+    runtime_root: &StdPath,
+) -> Vec<String> {
+    let mut details = Vec::new();
     let Ok(entries) = std::fs::read_dir(runtime_root) else {
-        return; // No runtime root — nothing was ever written here.
+        return details; // No runtime root — nothing was ever written here.
     };
     for entry in entries.flatten() {
         let path = entry.path();
@@ -1098,19 +1103,42 @@ fn detect_retired_layout_artifacts(runtime_root: &StdPath) {
         let name = name.to_string_lossy().into_owned();
         if path.is_file() {
             if name.starts_with("tie-off-") && name.ends_with(".md") {
+                let detail = format!(
+                    "per-knot tie-off file {} is no longer written \
+                     or read — the unified log is {}",
+                    path.display(),
+                    runtime_root.join("tie-offs.log").display(),
+                );
                 crate::adapters::logging::log_config_event(
                     "retired-layout",
-                    &format!(
-                        "per-knot tie-off file {} is no longer written \
-                         or read — the unified log is {}",
-                        path.display(),
-                        runtime_root.join("tie-offs.log").display(),
-                    ),
+                    &detail,
                 );
+                details.push(detail);
             }
             continue;
         }
         if !path.is_dir() || name == "events" {
+            continue;
+        }
+        // Plan 107: pre-0.69.0 per-session frozen system-prompt
+        // artifacts were written to `system-prompts/` under the runtime
+        // root. They are now opt-in via the rig config's
+        // `system-prompt-artifact-dir` — one deprecation line, and the
+        // existing directory (and its per-session files) can be
+        // deleted: Knot no longer writes or reads it.
+        if name == "system-prompts" {
+            let detail = format!(
+                "per-session system-prompt artifacts in {} are no \
+                 longer written — they are opt-in via the rig \
+                 config's system-prompt-artifact-dir (Knot 0.69.0); \
+                 the existing directory can be deleted",
+                path.display(),
+            );
+            crate::adapters::logging::log_config_event(
+                "retired-layout",
+                &detail,
+            );
+            details.push(detail);
             continue;
         }
         // A loom-named directory under the runtime root: per-knot
@@ -1124,15 +1152,17 @@ fn detect_retired_layout_artifacts(runtime_root: &StdPath) {
             let sn = s.file_name();
             let sn = sn.to_string_lossy().into_owned();
             if sp.is_file() && sn.starts_with("tie-off-") && sn.ends_with(".md") {
+                let detail = format!(
+                    "per-knot tie-off file {} is no longer written \
+                     or read — the unified log is {}",
+                    sp.display(),
+                    runtime_root.join("tie-offs.log").display(),
+                );
                 crate::adapters::logging::log_config_event(
                     "retired-layout",
-                    &format!(
-                        "per-knot tie-off file {} is no longer written \
-                         or read — the unified log is {}",
-                        sp.display(),
-                        runtime_root.join("tie-offs.log").display(),
-                    ),
+                    &detail,
                 );
+                details.push(detail);
             } else if sp.is_dir() {
                 let has_dispatched = std::fs::read_dir(&sp)
                     .map(|rd| {
@@ -1144,18 +1174,21 @@ fn detect_retired_layout_artifacts(runtime_root: &StdPath) {
                     })
                     .unwrap_or(false);
                 if has_dispatched {
+                    let detail = format!(
+                        "dispatch directory {} is no longer written \
+                         or read — delivery is a direct queue write",
+                        sp.display(),
+                    );
                     crate::adapters::logging::log_config_event(
                         "retired-layout",
-                        &format!(
-                            "dispatch directory {} is no longer written \
-                             or read — delivery is a direct queue write",
-                            sp.display(),
-                        ),
+                        &detail,
                     );
+                    details.push(detail);
                 }
             }
         }
     }
+    details
 }
 
 /// Run the startup discovery and registration sequence.
@@ -1269,6 +1302,17 @@ fn seed_rig_dir(rig_dir: &StdPath) -> std::io::Result<bool> {
 # longer honoured and produces a service-log warning. Split the linked
 # file at the `## Event Content Guide` heading and re-link the halves
 # under the two keys above — see the `knot-update` skill.)
+#
+# Debugging surface (disabled by default):
+#
+# system-prompt-artifact-dir: directory for the frozen per-session
+#   system-prompt artifacts (<session-id>.md), served to the adapter
+#   via --append-system-prompt <artifact>. A local directory (absolute
+#   path, relative to this rig directory, or ~/...). ABSENT (the
+#   default) → no artifacts are written at all — the adapters compose
+#   the identical prompt inline. Enabling it is opt-in; Knot no longer
+#   writes tie-offs/<rig>/system-prompts/ (Knot 0.69.0).
+#   e.g. system-prompt-artifact-dir: ~/.cache/knot/<rig>/system-prompts
 #
 agent-adapter: pi-json
 "#;
@@ -2980,6 +3024,92 @@ mod self_heal_tests {
             fs::read_to_string(&project).unwrap(),
             weird,
             "non-object compaction key leaves the file untouched"
+        );
+    }
+}
+
+// ── Plan 107: retired-layout notice for the legacy system-prompts dir ─
+
+#[cfg(test)]
+mod retired_system_prompts_tests {
+    use super::*;
+    use std::fs;
+    use tempfile::TempDir;
+
+    /// Plan 107: a `system-prompts/` directory directly under the
+    /// runtime root fires exactly one retired-layout notice (the
+    /// pre-0.69.0 frozen per-session artifacts); other directories are
+    /// unaffected.
+    #[test]
+    fn system_prompts_dir_fires_one_notice() {
+        let dir = TempDir::new().unwrap();
+        let runtime_root = dir.path().join("tie-offs").join("demo-rig");
+        let sp = runtime_root.join("system-prompts");
+        fs::create_dir_all(&sp).unwrap();
+        // A per-session artifact inside (the legacy shape).
+        fs::write(sp.join("knot-abc.md"), "frozen prompt").unwrap();
+        // A loom directory with a live tie-off file (retired too —
+        // one line per file, the existing behaviour).
+        let loom = runtime_root.join("demo-loom");
+        fs::create_dir_all(&loom).unwrap();
+        fs::write(loom.join("tie-off-knot-a.md"), "tie-off").unwrap();
+
+        let details = detect_retired_layout_artifacts(&runtime_root);
+
+        let sp_notices: Vec<&String> = details
+            .iter()
+            .filter(|d| d.contains("system-prompts"))
+            .collect();
+        assert_eq!(
+            sp_notices.len(),
+            1,
+            "exactly one notice for the legacy dir: {details:?}"
+        );
+        assert!(
+            sp_notices[0]
+                .contains("system-prompt-artifact-dir"),
+            "the notice names the new opt-in key: {:?}",
+            sp_notices[0]
+        );
+        assert!(
+            sp_notices[0].contains("can be deleted"),
+            "the notice says the dir can be deleted: {:?}",
+            sp_notices[0]
+        );
+        // The existing loom tie-off notice still fires (unchanged).
+        assert!(details.iter().any(|d| d.contains("tie-off-knot-a.md")));
+        // Nothing is deleted — the legacy dir stays where it is.
+        assert!(sp.join("knot-abc.md").exists());
+    }
+
+    /// No `system-prompts/` directory → no such notice (a fresh rig's
+    /// runtime root stays silent).
+    #[test]
+    fn no_system_prompts_dir_no_notice() {
+        let dir = TempDir::new().unwrap();
+        let runtime_root = dir.path().join("tie-offs").join("demo-rig");
+        fs::create_dir_all(&runtime_root).unwrap();
+        let details = detect_retired_layout_artifacts(&runtime_root);
+        assert!(
+            details.is_empty(),
+            "empty runtime root narrates nothing: {details:?}"
+        );
+    }
+
+    /// A `system-prompts` entry that is a FILE is not the legacy
+    /// directory — no notice for it.
+    #[test]
+    fn system_prompts_named_file_is_not_the_legacy_dir() {
+        let dir = TempDir::new().unwrap();
+        let runtime_root = dir.path().join("tie-offs").join("demo-rig");
+        fs::create_dir_all(&runtime_root).unwrap();
+        fs::write(runtime_root.join("system-prompts"), "a file").unwrap();
+        let details = detect_retired_layout_artifacts(&runtime_root);
+        assert!(
+            !details
+                .iter()
+                .any(|d| d.contains("opt-in via the rig config")),
+            "a file named system-prompts is not the legacy dir: {details:?}"
         );
     }
 }

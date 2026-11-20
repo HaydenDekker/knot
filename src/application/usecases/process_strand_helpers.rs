@@ -474,15 +474,36 @@ pub fn resolve_config_and_build(
     // session was told: it rides `agent_config.extra_args` into every
     // retry (resume re-supplies it verbatim), and drift is measured
     // against it. A write failure is non-fatal — the adapters fall back
-    // to inline composition of the same string.
+    // to inline composition of the same string. Plan 107: the freeze is
+    // **opt-in** — the rig config's `system-prompt-artifact-dir`
+    // selects the artifact directory. Absent (the default) → the
+    // freeze is skipped entirely: no file, no spawn args, no
+    // PROMPT-FROZEN — the adapters inline-compose the identical prompt
+    // (their existing fallback path).
     use crate::application::usecases::types::format_timestamp;
     use crate::domain::events::{compose_system_prompt, LoomEvent};
-    use crate::domain::knot_file::derive_runtime_root;
+    use crate::domain::knot_file::resolve_prompt_artifact_dir;
     let minted_session_id = mint_session_id();
     let full_system_prompt =
         compose_system_prompt(&system_prompt, &profile.profile_prompt);
-    if !full_system_prompt.trim().is_empty() {
-        let dir = derive_runtime_root(&ps.rig_dir).join("system-prompts");
+    let (artifact_dir, artifact_warning) = resolve_prompt_artifact_dir(
+        ps.rig_config
+            .system_prompt_artifact_dir
+            .as_deref(),
+        &ps.rig_dir,
+        std::env::var("HOME")
+            .ok()
+            .as_deref()
+            .map(std::path::Path::new),
+    );
+    if let Some(warning) = artifact_warning {
+        eprintln!(
+            "[KNOT][EVENT] type=CONFIG source=prompt-artifact-dir detail={warning}"
+        );
+    }
+    if let Some(dir) = artifact_dir
+        && !full_system_prompt.trim().is_empty()
+    {
         let artifact = dir.join(format!("{minted_session_id}.md"));
         match std::fs::create_dir_all(&dir).and_then(|()| {
             std::fs::write(&artifact, &full_system_prompt)

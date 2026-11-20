@@ -4,8 +4,8 @@ description: "Record format changes between Knot binary versions. When a project
 license: MIT
 metadata:
   author: Knot Team
-  version: "1.34.0"
-  compatibility: "Knot 0.41.0+ (changelog through 0.68.0; skill-convention entries noted as such)"
+  version: "1.35.0"
+  compatibility: "Knot 0.41.0+ (changelog through 0.69.0; skill-convention entries noted as such)"
 ---
 
 # Knot Update Skill
@@ -56,6 +56,50 @@ This skill ensures:
 
 Entries are listed newest first. Each entry specifies the Knot version,
 date, and migration instructions for affected document types.
+
+---
+
+### Frozen System-Prompt Artifacts Are Opt-In — `system-prompt-artifact-dir` (Knot 0.69.0, 2026-11-20)
+
+**What changed:** the per-session frozen system-prompt artifact (0.66.0:
+the composed prompt written to
+`tie-offs/<rig>/system-prompts/<session-id>.md` and handed to the
+adapter via `--append-system-prompt <artifact>`) is **disabled by
+default**. It is a debugging surface ("what system prompt did this
+session actually get?") — not part of the durable record (the service
+log and `tie-offs.log` carry `PROMPT-FROZEN`/`PROMPT-DRIFT`). With the
+key absent, nothing is written, no `--session-id`/`--append-system-prompt`
+spawn args are pushed, and the adapters inline-compose the identical
+prompt (compaction survival is unchanged).
+
+- **New rig-config key** (`.workspace-agent-config.yaml`):
+  `system-prompt-artifact-dir` — the directory the artifacts are
+  written to (absolute path, relative to the rig directory, or `~/...`; `http(s)://` and `file://` refused). Absent → artifacts disabled.
+  Unresolvable values warn (`type=CONFIG source=prompt-artifact-dir`) and stay disabled.
+- **The tie-off runtime root is clean again:** Knot no longer writes
+  `tie-offs/<rig>/system-prompts/`. At startup, an existing one fires a
+  one-time `retired-layout` service note and can be deleted (its files
+  are one-shot prompt snapshots; the service log keeps the
+  `PromptFrozen` records).
+- The **drift check is untouched** — `PROMPT-DRIFT` is wired off the
+  standing-instruction render, not the file; it works with the
+  artifacts disabled.
+
+**Migration:**
+
+- Rigs that keep the artifacts for debugging: add
+  `system-prompt-artifact-dir: <dir>` to the rig config (e.g.
+  `~/.cache/knot/<rig>/system-prompts`), outside the tie-off tree.
+- Delete the stale directory once inspected:
+  `rm -r tie-offs/<rig>/system-prompts` (Knot never deletes it for you).
+- No profile, knot, or loom edits. The config key is additive —
+  unmodified rigs simply stop producing the files.
+
+**Observing the prompt with artifacts disabled:** the `PromptFrozen`
+record stops appearing (nothing is frozen); the delivered prompt is
+the same composition the 0.66.0 entry describes — inspect it by
+enabling the key, or read the instruction sources (the hard-coded
+cores + the rig's two instruction links, `knot-template` skill).
 
 ---
 
@@ -139,9 +183,11 @@ the pending-events section.
 - **Composition order is contractual:** instruction blocks first, the
   profile persona **last** — the persona speaks *under* the standing
   contract.
-- **Frozen artifact:** each run mints a session id
-  (`knot-<utc>-<pid>-<n>`) and freezes the composed system prompt to
-  `tie-offs/<rig>/system-prompts/<session-id>.md`. The artifact rides
+- **Frozen artifact (opt-in since 0.69.0):** each run mints a session id
+  (`knot-<utc>-<pid>-<n>`) and — when the rig config sets
+  `system-prompt-artifact-dir` — freezes the composed system prompt to
+  `<dir>/<session-id>.md` (the pre-0.69.0 default location was
+  `tie-offs/<rig>/system-prompts/`). The artifact rides
   the spawn args, so a **retry re-supplies it verbatim** — the session
   runs under the prompt it was born with for its whole lifetime.
 - **Drift is surfaced, never silently applied:** if the instruction

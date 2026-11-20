@@ -49,7 +49,7 @@ pub struct ProcessStrand {
     pub(crate) log_port: Arc<dyn LoomLogPort>,
     pub(crate) agent_runner: Arc<dyn AgentRunner>,
     pub(crate) tie_off_sink: Arc<dyn TieOffSink>,
-    rig_config: RigAgentConfig,
+    pub(crate) rig_config: RigAgentConfig,
     /// Rig directory — used to derive static output paths.
     pub(crate) rig_dir: PathBuf,
     /// Profile repository for dynamic profile resolution at processing time.
@@ -9881,6 +9881,7 @@ mod plan_103_prompt_freeze_tests {
 
     fn build_use_case_with_rig(
         rig_dir: std::path::PathBuf,
+        config: crate::domain::value_objects::RigAgentConfig,
         runner: Arc<MockAgentRunner>,
     ) -> (ProcessStrand, Arc<std::sync::Mutex<Vec<LoomEvent>>>) {
         let store = LoomStore::new();
@@ -9904,7 +9905,7 @@ mod plan_103_prompt_freeze_tests {
             Arc::new(log_port),
             runner as Arc<dyn crate::application::ports::AgentRunner>,
             Arc::new(tie_off_sink),
-            crate::domain::value_objects::RigAgentConfig::default_config(),
+            config,
             rig_dir,
             profile_repo,
             Arc::new(MockModelRegistry::default()),
@@ -9942,18 +9943,26 @@ mod plan_103_prompt_freeze_tests {
             .unwrap();
     }
 
-    /// Plan 103: a run freezes the composed system prompt (instruction
-    /// blocks + persona) into an artifact under the rig's runtime root,
-    /// keyed by a Knot-minted session id, and hands both to the runner
-    /// through `extra_args`.
+    /// Plan 103: with a configured `system-prompt-artifact-dir`, a run
+    /// freezes the composed system prompt (instruction blocks + persona)
+    /// into an artifact in that directory, keyed by a Knot-minted
+    /// session id, and hands both to the runner through `extra_args`.
     #[test]
-    fn run_freezes_system_prompt_and_mints_session_id() {
+    fn run_freezes_system_prompt_when_artifact_dir_configured() {
         let dir = TempDir::new().unwrap();
         let rig_dir = dir.path().join("rig");
         std::fs::create_dir_all(&rig_dir).unwrap();
+        let artifact_dir = dir.path().join("prompts");
+        let mut config =
+            crate::domain::value_objects::RigAgentConfig::default_config();
+        config.system_prompt_artifact_dir =
+            Some(artifact_dir.display().to_string());
         let runner = Arc::new(MockAgentRunner::new(ok_output()));
-        let (use_case, log_events) =
-            build_use_case_with_rig(rig_dir.clone(), runner.clone());
+        let (use_case, log_events) = build_use_case_with_rig(
+            rig_dir.clone(),
+            config,
+            runner.clone(),
+        );
 
         run_once(&use_case, dir.path(), "strand.md");
 
@@ -9978,11 +9987,18 @@ mod plan_103_prompt_freeze_tests {
             "artifact is named after the minted session id"
         );
 
+        // Plan 107: the artifact lives in the CONFIGURED directory —
+        // never under the tie-off runtime root.
+        assert!(
+            artifact.starts_with(&artifact_dir),
+            "artifact lives in the configured directory: {}",
+            artifact.display()
+        );
         let runtime_root =
             crate::domain::knot_file::derive_runtime_root(&rig_dir);
         assert!(
-            artifact.starts_with(runtime_root.join("system-prompts")),
-            "artifact lives under the rig runtime root: {}",
+            !artifact.starts_with(&runtime_root),
+            "artifact must not land under the runtime root: {}",
             artifact.display()
         );
 
@@ -10021,6 +10037,58 @@ mod plan_103_prompt_freeze_tests {
         assert_eq!(frozen.1, artifact.display().to_string());
     }
 
+    /// Plan 107: the frozen artifact is opt-in — with the key absent
+    /// (the default) a run writes no artifact, pushes no
+    /// `--session-id`/`--append-system-prompt` spawn args, and records
+    /// no PromptFrozen. The adapters inline-compose the identical
+    /// prompt (their existing fallback path).
+    #[test]
+    fn run_writes_no_prompt_artifact_without_configured_dir() {
+        let dir = TempDir::new().unwrap();
+        let rig_dir = dir.path().join("rig");
+        std::fs::create_dir_all(&rig_dir).unwrap();
+        let runner = Arc::new(MockAgentRunner::new(ok_output()));
+        let (use_case, log_events) = build_use_case_with_rig(
+            rig_dir.clone(),
+            crate::domain::value_objects::RigAgentConfig::default_config(),
+            runner.clone(),
+        );
+
+        run_once(&use_case, dir.path(), "strand.md");
+
+        let ctx = runner.get_captured_ctx().expect("runner invoked");
+        let extra = &ctx.agent_config.extra_args;
+        assert!(
+            !extra.iter().any(|a| a == "--session-id"),
+            "no minted --session-id without the configured dir: {extra:?}"
+        );
+        assert!(
+            !extra.iter().any(|a| a == "--append-system-prompt"),
+            "no --append-system-prompt without the configured dir — \
+             the adapters inline-compose: {extra:?}"
+        );
+
+        // No artifact file anywhere: not under the runtime root, and
+        // the runtime root's system-prompts dir is never created.
+        let runtime_root =
+            crate::domain::knot_file::derive_runtime_root(&rig_dir);
+        assert!(
+            !runtime_root.join("system-prompts").exists(),
+            "the retired tie-offs/<rig>/system-prompts dir must not be \
+             created"
+        );
+
+        // No PromptFrozen service record.
+        let events = log_events.lock().unwrap();
+        assert!(
+            !events.iter().any(|e| matches!(
+                e,
+                LoomEvent::PromptFrozen { .. }
+            )),
+            "no PromptFrozen without the configured dir"
+        );
+    }
+
     /// Plan 103: every run mints its own session id — the artifact of
     /// one run never aliases another's.
     #[test]
@@ -10028,9 +10096,13 @@ mod plan_103_prompt_freeze_tests {
         let dir = TempDir::new().unwrap();
         let rig_dir = dir.path().join("rig");
         std::fs::create_dir_all(&rig_dir).unwrap();
+        let mut config =
+            crate::domain::value_objects::RigAgentConfig::default_config();
+        config.system_prompt_artifact_dir =
+            Some(dir.path().join("prompts").display().to_string());
         let runner = Arc::new(MockAgentRunner::new(ok_output()));
         let (use_case, _events) =
-            build_use_case_with_rig(rig_dir.clone(), runner.clone());
+            build_use_case_with_rig(rig_dir.clone(), config, runner.clone());
 
         run_once(&use_case, dir.path(), "a.md");
         run_once(&use_case, dir.path(), "b.md");

@@ -395,6 +395,26 @@ pub struct RigAgentConfig {
         default = "default_none_string"
     )]
     pub skills_mode: Option<String>,
+    /// Frozen **system-prompt artifact** directory (plan 107): the
+    /// directory the per-session frozen system-prompt artifacts
+    /// (`<session-id>.md`) are written to, and served to the adapter
+    /// via `--append-system-prompt <artifact>`. A local directory
+    /// reference (absolute path, relative to the rig directory, or
+    /// `~/...`; `http(s)://` and `file://` are refused — local-first).
+    /// **Absent (the default) → the artifacts are disabled**: nothing
+    /// is written, no `--session-id`/`--append-system-prompt` spawn
+    /// args are pushed, and the adapters compose the identical prompt
+    /// string inline. An unresolvable value warns (`type=CONFIG
+    /// source=prompt-artifact-dir`) and stays disabled — the run never
+    /// fails over it. Debugging surface only — the service log and the
+    /// tie-off log carry the `PROMPT-FROZEN`/`PROMPT-DRIFT` events.
+    /// Read at session build from the config snapshot taken at service
+    /// start (edits apply at the next start).
+    #[serde(
+        rename = "system-prompt-artifact-dir",
+        default = "default_none_string"
+    )]
+    pub system_prompt_artifact_dir: Option<String>,
 }
 
 fn default_agent_adapter() -> AgentAdapter {
@@ -422,6 +442,7 @@ impl RigAgentConfig {
             external_rig: None,
             skills: Vec::new(),
             skills_mode: None,
+            system_prompt_artifact_dir: None,
         }
     }
 
@@ -1802,6 +1823,7 @@ mod tests {
             external_rig: None,
             skills: Vec::new(),
             skills_mode: None,
+            system_prompt_artifact_dir: None,
         };
         let json = serde_json::to_string(&config).unwrap();
         let deserialized: RigAgentConfig = serde_json::from_str(&json).unwrap();
@@ -1866,6 +1888,7 @@ mod tests {
             external_rig: None,
             skills: Vec::new(),
             skills_mode: None,
+            system_prompt_artifact_dir: None,
         };
         let yaml = serde_yaml::to_string(&config).unwrap();
         assert!(yaml.contains("inactivity-timeout-seconds: 45"));
@@ -1884,6 +1907,7 @@ mod tests {
             external_rig: None,
             skills: Vec::new(),
             skills_mode: None,
+            system_prompt_artifact_dir: None,
         };
         let json = serde_json::to_string(&config).unwrap();
         assert!(json.contains("\"inactivity-timeout-seconds\":0"));
@@ -1925,6 +1949,39 @@ mod tests {
         assert!(config.tie_off_instruction_file.is_none());
         assert!(config.event_content_instruction_file.is_none());
         assert!(config.tie_off_content_instruction_file.is_none());
+    }
+
+    // ── Frozen system-prompt artifact directory (plan 107) ─────────────
+
+    #[test]
+    fn rig_agent_config_prompt_artifact_dir_yaml_key() {
+        // The key parses (kebab-case) and round-trips.
+        let yaml =
+            "system-prompt-artifact-dir: ~/.cache/knot/demo/prompts";
+        let config: RigAgentConfig = serde_yaml::from_str(yaml).unwrap();
+        assert_eq!(
+            config.system_prompt_artifact_dir.as_deref(),
+            Some("~/.cache/knot/demo/prompts")
+        );
+        let reserialized = serde_yaml::to_string(&config).unwrap();
+        assert!(reserialized.contains("system-prompt-artifact-dir"));
+        // Round-trips (serde_yaml may quote the `~` value — the key is
+        // what matters, and the value must survive re-parse).
+        let back: RigAgentConfig = serde_yaml::from_str(&reserialized).unwrap();
+        assert_eq!(
+            back.system_prompt_artifact_dir.as_deref(),
+            Some("~/.cache/knot/demo/prompts")
+        );
+
+        // Absent key → None (the artifacts are disabled — the default).
+        let config: RigAgentConfig =
+            serde_yaml::from_str("agent-adapter: pi-json").unwrap();
+        assert!(config.system_prompt_artifact_dir.is_none());
+
+        // default_config() ships with the key absent.
+        assert!(RigAgentConfig::default_config()
+            .system_prompt_artifact_dir
+            .is_none());
     }
 
     // ── AgentProfile Tests ──────────────────────────────────────────────────
@@ -3177,6 +3234,7 @@ mod tests {
             external_rig: None,
             skills: Vec::new(),
             skills_mode: None,
+            system_prompt_artifact_dir: None,
         };
         let yaml = serde_yaml::to_string(&config).unwrap();
         let deserialized: RigAgentConfig = serde_yaml::from_str(&yaml).unwrap();

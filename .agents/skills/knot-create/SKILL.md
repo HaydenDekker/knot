@@ -4,7 +4,7 @@ description: "Create looms, knots, and profiles by writing .md files directly. K
 license: MIT
 metadata:
   author: Knot Team
-  version: "5.13.0"
+  version: "5.14.0"
   compatibility: "Knot 0.67.0+"
 ---
 
@@ -930,9 +930,13 @@ When a strand event triggers a knot:
    user message:   {knot body (task)}
                    {trigger line}
    ```
-4. The system prompt is delivered via `--append-system-prompt` (as a
-   frozen per-session artifact); the user message is delivered via
-   stdin. Neither uses the replacing `--system-prompt` flag.
+4. The system prompt is delivered via `--append-system-prompt`. Since
+   Knot 0.69.0 the frozen per-session artifact file is **opt-in** —
+   only written when the rig config sets
+   `system-prompt-artifact-dir`; without the key the adapters
+   inline-compose the identical prompt. Neither path uses the
+   replacing `--system-prompt` flag (the `knot-update` skill's 0.69.0
+   entry has the migration note).
 
 Edits to a profile file are picked up on the next **new** session —
 no restart needed (a session already running keeps the prompt it was

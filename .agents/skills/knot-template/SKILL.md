@@ -4,7 +4,7 @@ description: "Customise the two instruction documents Knot injects into the agen
 license: MIT
 metadata:
   author: Knot Team
-  version: "3.2.0"
+  version: "3.3.0"
   compatibility: "Knot 0.67.0+"
 ---
 
@@ -74,11 +74,11 @@ rig) and **one overridable document** with a **fixed injection scope**:
   pending-events section) stays in the user message. Because the system
   prompt is never summarized away, the tie-off contract and event guide
   stay in force for the whole session.
-- **Frozen per-session artifact** — each run mints a session id and
-  freezes the composed system prompt to
-  `tie-offs/<rig>/system-prompts/<session-id>.md`; the artifact rides
+- **Frozen per-session artifact (opt-in since Knot 0.69.0)** — each run mints a session id and, **when the rig config sets `system-prompt-artifact-dir`**, freezes the composed system prompt to `<dir>/<session-id>.md` (the pre-0.69.0 default location was `tie-offs/<rig>/system-prompts/`); the artifact rides
   the spawn args, so a session-resume retry **re-supplies it verbatim**
-  (the session runs under the prompt it was born with). If the
+  (the session runs under the prompt it was born with). Without the key
+  nothing is written — the adapters inline-compose the identical prompt,
+  and the session still runs under the prompt it was born with. If the
   instruction documents change between the freeze and a retry, the
   retry records a `PROMPT-DRIFT` service line — the frozen prompt
   stands, the new render applies to the **next** session. Editing a
