@@ -2303,6 +2303,37 @@ mod wake_path_tests {
             .expect("the pushed event is surfaced");
         assert_eq!(item.knot_id, "organic");
     }
+
+    /// Burst-semantics pin (plan 108 Phase 1): the burst branch caps
+    /// `next_event` with the outer `poll_window` (500 ms) timeout, so
+    /// burst-end `QueueIdle` detection still resolves **first** —
+    /// the longer idle-wake fallback can never pre-empt it. On an
+    /// empty queue the outer timeout fires (the loop's burst-end
+    /// path), well inside the fallback window.
+    #[tokio::test]
+    async fn burst_poll_window_resolves_before_wake_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let queue = Arc::new(DiskBackedEventQueue::new(dir.path().join("events")));
+
+        let poll_window = Duration::from_millis(500); // the loop's burst window
+        let q = Arc::clone(&queue);
+        let started = std::time::Instant::now();
+        let outcome =
+            tokio::time::timeout(poll_window, next_event(&q, IDLE_WAKE_POLL)).await;
+
+        assert!(
+            outcome.is_err(),
+            "empty queue: the outer poll_window must elapse (burst-end path), \
+             got a wake after {:?}",
+            started.elapsed()
+        );
+        assert!(
+            started.elapsed() < IDLE_WAKE_POLL,
+            "burst-end detection must resolve inside the idle-wake fallback \
+             window, took {:?}",
+            started.elapsed()
+        );
+    }
 }
 
 #[cfg(test)]
