@@ -1,5 +1,7 @@
 # Plan: Bounded Idle Wake — Live Service Delivers Out-of-Process Queue Writes
 
+## Implementation Status: ✅ Complete (2026-11-30) — v0.69.1
+
 ## Problem
 
 Since the plan 099 cutover (v0.63.0 — direct queueing, `FileSystemEventDispatcher`
@@ -131,3 +133,26 @@ in the same commit.
 - Version boundary settled from git history during triage: introduced by the
   plan 099 Phase 5 cutover (`1c24988`), released v0.63.0 — pre-0.63 manual
   writes landed in the **watched** `strand-dir` and woke via the watcher.
+
+## Completion Notes (2026-11-30)
+
+- **Phase 0** (`4505e10`): fix + lib regression, re-verified at activation
+  (`wake_path_tests` 3, `disk_event_queue` 33, `late_removal` 19,
+  `pipeline` 19 green).
+- **Phase 1** (`4cc0dec`): `tests/live_queue_wake.rs` — live-service
+  incident repro delivered without restart (bounded time), plus a
+  quiet-fallback test; burst pin in `wake_path_tests`; acceptance-level
+  red demonstrated by reverting only the idle-branch bound (3600 s →
+  test fails at its 10 s bound).
+- **Phase 2** (`84e6db7`): ISSUE-004 closed; knot-dispatch 2.2.0
+  (compat 0.69.1+) live contract; skills deployed, `--status` clean.
+- **Close-out**: full suite green (1227 lib + all integration tiers;
+  one unrelated `tests/adapters` `Text file busy` mock-spawn flake,
+  green on re-run — noted in the design doc); `cargo clippy` — no new
+  findings (baseline warnings untouched by this plan's files);
+  version **v0.69.1**, installed (`knot 0.69.1`); knowledge extracted
+  to `project/design/design-queue-identity-and-wake.md` (Bounded Idle
+  Wait section, wake-invariant update, test inventory, flake note);
+  release notes v0.69.1.
+- Single-branch project: all commits direct on `main` (no feature
+  branch, no merge).

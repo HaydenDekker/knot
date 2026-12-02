@@ -1,5 +1,30 @@
 # Release Notes
 
+## v0.69.1 — 2026-11-30
+
+### Fixed — A Live Service Now Delivers Out-of-Process Queue Writes (Plan 108 — ISSUE-004)
+
+Since the v0.63.0 direct-queueing cutover, the documented manual event
+dispatch — a hand-written `Event`-kind entry in
+`tie-offs/<rig>/events/` — was **inert against a running service**:
+the entry woke nothing (only in-process pushes do), so it sat queued
+(`[STATE] change queue+`, visible in `state.json`) and was delivered
+only by a restart or an unrelated organic push. Restart had silently
+become the delivery mechanism (live ~5 weeks, 0.63.0–0.69.0).
+
+The idle pipeline wait is now **bounded** (`IDLE_WAKE_POLL`, 2 s): on
+timeout the loop re-arms and re-scans the disk — the disk remains the
+source of truth, the timer only supplies the wake.
+
+- A running service delivers a hand-written queue entry within ~2 s,
+  no restart (acceptance-pinned: `tests/live_queue_wake.rs`).
+- The in-process fast path is unchanged — producer fan-out still wakes
+  immediately; burst-end `QueueIdle` detection is unchanged.
+- `knot step` remains the stopped-service path.
+
+**Migration:** none. The `knot-dispatch` skill (2.2.0) states the live
+contract; the "restart required" workaround is retired.
+
 ## v0.69.0 — 2026-11-20
 
 ### Breaking — Frozen System-Prompt Artifacts Are Opt-In (Plan 107)

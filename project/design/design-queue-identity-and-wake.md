@@ -16,9 +16,12 @@ safe under external file operations and under its own concurrency:
    place — atomically rewritten with `id := stem` — and a warning is
    logged. The filename (and therefore the FIFO position) is
    authoritative.
-2. **The wake is persistent by construction.** A queued event always
-   wakes the processor; the only empty-queue state is a genuinely empty
-   `events/` directory.
+2. **The wake is persistent by construction, and bounded on disk.** A
+   queued event always wakes the processor; the only empty-queue state
+   is a genuinely empty `events/` directory. Since plan 108 the idle
+   wait is also **bounded** (`IDLE_WAKE_POLL`, 2 s): an entry written
+   straight to disk by another process — which notifies nothing — is
+   still delivered by a live service on the next timed re-scan.
 
 Together they close both known paths to the field symptom "rig alive,
 queue non-empty, nothing happens, no log line" (the 2026-08-25
@@ -145,11 +148,20 @@ ordering.
 
 ### Design decisions
 
-- **No watchdog timeout on the blocking wait (rejected)** — a periodic
-  re-scan would mask the race but change steady-state idle behaviour
-  (extra scans, `QueueIdle`-adjacent churn) to fix a microsecond
-  window. Arming the permit makes the wait *correct*, not merely
-  retrying.
+- **No watchdog timeout on the blocking wait (rejected, 076)** — a
+  periodic re-scan would mask the race but change steady-state idle
+  behaviour (extra scans, `QueueIdle`-adjacent churn) to fix a
+  microsecond window. Arming the permit makes the wait *correct*, not
+  merely retrying. **Superseded in scope by plan 108** (below): the
+  bound that landed exists for a different reason — not to close the
+  lost-wake window (arming already does), but to give *out-of-process*
+  writers, which notify nothing, a wake at all.
+- **`notify_waiters()` (rejected)** — wakes every registered waiter;
+  the wrong tool for a single-consumer queue, and it would not fix the
+  *unregistered* window on its own. The arming order is the fix. (Re-
+  confirmed at 108: `notify_waiters()` carries no permit, so a watcher
+  waking the loop that way would re-open the very window the arm-before-
+  check discipline closes.)
 - **`notify_waiters()` (rejected)** — wakes every registered waiter;
   the wrong tool for a single-consumer queue, and it would not fix the
   *unregistered* window on its own. The arming order is the fix.
@@ -175,6 +187,43 @@ consequences:
    independent of a tokio implementation detail older versions did not
    have.
 
+## Bounded Idle Wait — Out-of-Process Writes (Plan 108, ISSUE-004)
+
+The persistent-wake contract covers wakes the *process itself* fires:
+`push` / `push_or_replace` / `push_shutdown` are the only
+`notify_one()` call sites. The documented manual dispatch — a
+hand-written `Event`-kind entry dropped into `tie-offs/<rig>/events/`
+by another process — calls none of them, and `events/` is not watched.
+From the plan 099 cutover (v0.63.0 — delivery became a direct
+in-process queue write; pre-cutover writes landed in the *watched*
+`strand-dir` and woke incidentally) until v0.69.1, such an entry was
+visible (`[STATE] change queue+`, `state.json`) but undeliverable
+until a restart or an unrelated organic push. Full incident record:
+[ISSUE-004](../issues/issue-004-manual-queue-write-never-wakes-live-service.md).
+
+**The repaired contract** (`next_event`, `src/server.rs`): the idle
+wait is capped at `IDLE_WAKE_POLL` (2 s). On fallback timeout the loop
+re-arms and re-scans via `front()`. Invariants:
+
+- **The disk remains the source of truth; the timer only supplies the
+  wake.** The fallback is not an error path — a timed-out wait is a
+  fresh `front()` scan, then re-block.
+- **The `Notify` fast path is unchanged.** In-process pushes still
+  wake immediately; the arm-before-check ordering wraps the bounded
+  wait verbatim, so the lost-wake window stays closed.
+- **Burst semantics are unchanged.** The burst branch caps
+  `next_event` with the outer `poll_window` (500 ms) timeout, strictly
+  shorter than the fallback, so burst-end `QueueIdle` detection always
+  resolves first (pinned by
+  `burst_poll_window_resolves_before_wake_fallback`).
+- **A wake is not a delivery.** An empty-queue fallback scan runs no
+  agent and writes nothing (`idle_service_ignores_the_fallback_scan_with_nothing_queued`).
+
+Shipped shape: idle-mode poll fallback (issue shape B). Shape A (watch
+`events/`, `notify_waiters()`) rejected — permitless wake; Shape C
+(`knot emit` CLI) is ergonomics on top and cannot fix the wake
+underneath — remains open.
+
 ## Test Inventory
 
 | Level | Tests | Pins |
@@ -184,6 +233,8 @@ consequences:
 | Unit (both queues ×6) | `armed_notified_wakes_when_push_precedes_await`, `armed_notified_dropped_on_front_hit_is_harmless`, `push_before_arm_is_still_visible_to_front` | armed-at-call contract |
 | Integration (`tests/queue_identity.rs`) | `backdated_head_processes_first_and_drains` (the incident repro), `restart_over_duplicate_key_files_collapses_to_one`, `step_mode_renamed_head_does_not_panic` | full composition: real queue + real loop + mock `pi` |
 | Integration (`tests/late_removal.rs`) | `push_while_idle_wakes_loop` | single push through the real pipeline wakes the blocking (non-burst) wait |
+| Unit (`server::wake_path_tests` ×3) | `next_event_wakes_for_out_of_process_disk_write` (red on the pre-fix bare wait), `next_event_wakes_immediately_on_in_process_push`, `burst_poll_window_resolves_before_wake_fallback` | bounded idle wake: external write delivered, fast path intact, burst detection not pre-empted |
+| Integration (`tests/live_queue_wake.rs` ×2) | `live_service_delivers_out_of_process_event_write` (the ISSUE-004 incident repro, live service, no restart), `idle_service_ignores_the_fallback_scan_with_nothing_queued` | end-to-end manual dispatch against a running service; fallback scan stays quiet |
 
 The incident repro is a genuine regression proof: disabling the
 `scan_events` heal block makes all three `queue_identity` tests fail
@@ -195,8 +246,12 @@ timeouts, one step-mode "queue empty" skip).
 `tests/thinking_level` (spawns a mock CLI inside a 10 s runner timeout)
 has flaked under heavy machine load (the binary exits with zero output)
 — twice across this work's full-suite runs, never in isolation, never
-correlated with either plan's changes. If a verification gate fails on
-that single unrelated binary, re-run the suite before concluding.
+correlated with either plan's changes. `tests/adapters` has the same
+class of flake: `stop_reason_error_excluded` once failed a full-suite
+run (plan 108 close-out) with `Text file busy (os error 26)` spawning
+its mock script — green on immediate re-run, green in isolation. If a
+verification gate fails on one of these unrelated binaries, re-run the
+suite before concluding.
 
 ## Incident Forensics
 
