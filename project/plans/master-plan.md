@@ -63,7 +63,7 @@ Rationale: Once a plan has been complete for a significant period, its status in
 
 | # | Plan | Status | Created |
 |---|------|--------|---------|
-| 108 | [Bounded Idle Wake — live service delivers out-of-process queue writes (ISSUE-004: disk-poll fallback on the pipeline idle wait; `Notify` fast path + burst semantics unchanged; PATCH → v0.69.1)](108-bugfix-queue-wake-fallback/bugfix-queue-wake-fallback-plan.md) | ⬜ Planned (2026-11-30) | 2026-11-30 |
+| 108 | [Bounded Idle Wake — live service delivers out-of-process queue writes (ISSUE-004: disk-poll fallback on the pipeline idle wait; `Notify` fast path + burst semantics unchanged; PATCH → v0.69.1)](108-bugfix-queue-wake-fallback/bugfix-queue-wake-fallback-plan.md) | 🟡 In Progress (2026-11-30) | 2026-11-30 |
 | 107 | [Frozen System-Prompt Artifacts Are Opt-In — the rig-config `system-prompt-artifact-dir` key (absent → adapters inline-compose the identical prompt; the legacy `tie-offs/<rig>/system-prompts/` fires a retired-layout note; breaking → v0.69.0)](107-system-prompt-artifact-dir/system-prompt-artifact-dir-plan.md) | ✅ Complete (2026-11-20, v0.69.0) | 2026-11-20 |
 | 106 | [Explicit CLI Command Grammar — bare `knot` helps, named rigs must exist, `init` owns creation (validates `Named` discovery; `step --rig` closed; path hygiene; breaking → v0.68.0)](106-explicit-cli-command-grammar/explicit-cli-command-grammar-plan.md) | ✅ Complete (2026-11-17, v0.68.0) — closes ISSUE-003 | 2026-11-17 |
 | 105 | [Explicit Per-Session Skill Assignment — the skill-supply seam (a `skills:` list at rig-config / profile / knot frontmatter; per-session `--skill` composition, additive default + exclusive mode; engine-only, no rig-content changes)](105-project-skill-import-mapping/project-skill-import-mapping-plan.md) | ✅ Complete (2026-11-16, v0.67.0) | 2026-11-16 |
@@ -95,8 +95,8 @@ _Overview sections for active and recently completed plans go here._
 
 ### 108. Bounded Idle Wake — Live Service Delivers Out-of-Process Queue Writes
 
-- **Status:** ⬜ Planned — 2026-11-30 (plan authored)
-- **Where it is:** Draft — awaiting activation (engine fix + lib regression tests authored ahead, see plan Notes)
+- **Status:** 🟡 In Progress — 2026-11-30 (activated; Phase 0 fix already landed at `4505e10`)
+- **Where it is:** Phase 1 — live-pipeline acceptance test (`tests/live_queue_wake.rs`); single-branch project — direct on `main`
 - **Where it's going:** all phases green (wake fix verified, live-pipeline acceptance test, records + knot-dispatch aligned) + full-suite close-out → PATCH v0.69.1 → ✅ Complete; closes ISSUE-004
 - **Plan:** [108-bugfix-queue-wake-fallback/bugfix-queue-wake-fallback-plan.md](108-bugfix-queue-wake-fallback/bugfix-queue-wake-fallback-plan.md)
 
