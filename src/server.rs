@@ -617,6 +617,52 @@ pub fn build_process_strand(
     )
 }
 
+/// Fallback disk-poll interval for the pipeline loop's wait
+/// (issue-004).
+///
+/// The queue is disk-backed and the `Notify` fast path only fires for
+/// in-process pushes (`push` / `push_or_replace` / `push_shutdown`).
+/// An event file written by another process — the documented manual
+/// dispatch (hand-written `Event`-kind entry in
+/// `tie-offs/<rig>/events/`) — notifies nothing, so the idle wait is
+/// capped by this interval and the disk re-scanned on each fallback
+/// wake. The disk remains the source of truth; the timer only
+/// supplies the wake.
+const IDLE_WAKE_POLL: Duration = Duration::from_secs(2);
+
+/// Peek the next event without removing it, or `None` when the
+/// shutdown was signalled and the queue has drained.
+///
+/// The `notified()` future is created (permit armed) **before** the
+/// `front()` check, closing the lost-wake window: a push that lands
+/// before the arm is visible to the fresh `front()` scan, and a push
+/// that lands after the arm is captured by the armed permit. A front
+/// hit drops the armed future — harmless, the event is already in
+/// hand.
+///
+/// The wait is bounded by `wake_fallback` (issue-004): in-process
+/// pushes wake through the `Notify` immediately; an event written
+/// straight to the events dir by another process surfaces on the
+/// next timed `front()` re-scan. A fallback timeout is not an error
+/// — the loop simply re-arms and re-checks the disk.
+async fn next_event(
+    queue: &Arc<DiskBackedEventQueue>,
+    wake_fallback: Duration,
+) -> Option<domain::pending_event::PendingEvent> {
+    loop {
+        let wait = queue.notified(); // permit armed before check
+        if let Some(item) = queue.front() {
+            return Some(item); // armed future dropped — harmless
+        }
+        if queue.shutdown_signaled() {
+            return None;
+        }
+        // Bounded wait: the timeout is the disk-poll fallback, not a
+        // failure — loop round and re-scan the disk.
+        let _ = tokio::time::timeout(wake_fallback, wait).await;
+    }
+}
+
 pub fn spawn_process_strand_loop(
     ctx: &AppContext,
     debounce_queue: Arc<DiskBackedEventQueue>,
@@ -644,7 +690,11 @@ pub fn spawn_process_strand_loop(
         // timed (burst-drain) wait alike. A push before the arm is
         // visible to the fresh scan; a push after the arm is held by
         // the armed permit. The only idle state is a genuinely empty
-        // queue.
+        // queue — plus, since issue-004, the bounded wait: an event
+        // file written straight to the events dir by another process
+        // (the documented manual dispatch) never notifies, so the
+        // wait is capped by `IDLE_WAKE_POLL` and the disk is re-
+        // scanned on every fallback wake.
         //
         // Late-removal (at-least-once) loop: the queue is **peeked** via
         // `front()` — the event file survives while processing is in
@@ -658,30 +708,6 @@ pub fn spawn_process_strand_loop(
         let poll_window = Duration::from_millis(500);
         let mut is_burst_active = false;
 
-        /// Peek the next event without removing it, or `None` when the
-        /// shutdown was signalled and the queue has drained.
-        ///
-        /// The `notified()` future is created (permit armed) **before**
-        /// the `front()` check, closing the lost-wake window:
-        /// a push that lands before the arm is visible to the fresh
-        /// `front()` scan, and a push that lands after the arm is
-        /// captured by the armed permit. A front hit drops the armed
-        /// future — harmless, the event is already in hand.
-        async fn next_event(
-            queue: &Arc<DiskBackedEventQueue>,
-        ) -> Option<domain::pending_event::PendingEvent> {
-            loop {
-                let wait = queue.notified(); // permit armed before check
-                if let Some(item) = queue.front() {
-                    return Some(item); // armed future dropped — harmless
-                }
-                if queue.shutdown_signaled() {
-                    return None;
-                }
-                wait.await;
-            }
-        }
-
         loop {
             // Peek the next item from the StrandEventQueue:
             //   Some(event) → real event (still on disk — late removal)
@@ -689,7 +715,7 @@ pub fn spawn_process_strand_loop(
             let next_item: Option<domain::pending_event::PendingEvent> = if is_burst_active {
                 match tokio::time::timeout(
                     poll_window,
-                    next_event(&debounce_queue_inner),
+                    next_event(&debounce_queue_inner, IDLE_WAKE_POLL),
                 ).await {
                     Ok(item) => item,
                     Err(_) => {
@@ -725,8 +751,12 @@ pub fn spawn_process_strand_loop(
                 }
             } else {
                 // Queue is idle; block until a fresh event arrives or
-                // the shutdown drains the queue.
-                next_event(&debounce_queue_inner).await
+                // the shutdown drains the queue. The block is bounded
+                // by the disk-poll fallback (issue-004): out-of-
+                // process writes to the events dir have no `Notify`
+                // to fire, so they surface on the next fallback
+                // re-scan instead of waiting for a restart.
+                next_event(&debounce_queue_inner, IDLE_WAKE_POLL).await
             };
 
             // Shutdown signalled and queue drained — exit.
@@ -2195,6 +2225,83 @@ mod abandoned_run_tests {
         let queue = DiskBackedEventQueue::new(dir.path().join("events"));
         assert_eq!(queue.load_persisted(), 0);
         assert!(abandoned_runs(&queue).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod wake_path_tests {
+    use super::*;
+    use crate::adapters::outbound::event_store::FileSystemEventStore;
+    use crate::domain::pending_event::{PendingEvent, PendingEventId};
+
+    fn pending(knot: &str) -> PendingEvent {
+        PendingEvent {
+            id: PendingEventId(format!("1700000000000-{knot}")),
+            kind: "Created".to_string(),
+            loom_id: "review".to_string(),
+            knot_id: knot.to_string(),
+            strand_path: format!("/rig/looms/review-loom/strands/{knot}.md"),
+            queued_at: "2026-11-30T15:09:41+11:00".to_string(),
+            delivery: None,
+        }
+    }
+
+    /// ISSUE-004 regression: an event file written to the events dir
+    /// by *another process* (the documented manual dispatch) calls no
+    /// `push` and therefore fires no `Notify` wake. The bounded idle
+    /// wait must re-scan the disk on the fallback timer and surface
+    /// the event — without a restart. (Fails on the pre-fix bare
+    /// `wait.await`: the loop blocks forever on `notified()`.)
+    #[tokio::test]
+    async fn next_event_wakes_for_out_of_process_disk_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let events_dir = dir.path().join("events");
+        let queue = Arc::new(DiskBackedEventQueue::new(events_dir.clone()));
+
+        // The consumer loop, blocked in the idle wait.
+        let q = Arc::clone(&queue);
+        let handle = tokio::spawn(async move {
+            next_event(&q, Duration::from_millis(100)).await
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        // Write an event file straight to disk through the store —
+        // bypassing the queue's push API, so no notify fires.
+        let store = FileSystemEventStore::new(events_dir);
+        store.write_event(&pending("manual")).unwrap();
+
+        let item = tokio::time::timeout(Duration::from_secs(2), handle)
+            .await
+            .expect(
+                "idle loop must wake for an out-of-process events-dir \
+                 write (disk-poll fallback)",
+            )
+            .expect("consumer task joined")
+            .expect("the written event is surfaced");
+        assert_eq!(item.knot_id, "manual");
+    }
+
+    /// The fast path is unchanged: an in-process `push` still wakes
+    /// the blocked wait immediately, far inside the fallback window.
+    #[tokio::test]
+    async fn next_event_wakes_immediately_on_in_process_push() {
+        let dir = tempfile::tempdir().unwrap();
+        let queue = Arc::new(DiskBackedEventQueue::new(dir.path().join("events")));
+
+        let q = Arc::clone(&queue);
+        let handle = tokio::spawn(async move {
+            next_event(&q, Duration::from_secs(30)).await
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        queue.push(pending("organic"));
+
+        let item = tokio::time::timeout(Duration::from_millis(500), handle)
+            .await
+            .expect("in-process push must wake the Notify immediately")
+            .expect("consumer task joined")
+            .expect("the pushed event is surfaced");
+        assert_eq!(item.knot_id, "organic");
     }
 }
 
