@@ -1,8 +1,11 @@
 # ISSUE-004 — Manual event dispatch to a *running* service never fires: the documented manual trigger (hand-written `Event`-kind entry in `tie-offs/<rig>/events/`) is visible to the state-writer's disk peek (`[STATE] change queue+` is logged) but the pipeline loop blocks on `Notify::notified()` with no wake source for a bare disk write — the entry sits queued forever until a restart (or an unrelated push) happens to deliver it
 
-**Status:** fixed 2026-11-30 (fix shape B — idle-mode disk-poll
-fallback, `src/server.rs` `next_event` + `IDLE_WAKE_POLL`; regression
-tests in `server::wake_path_tests`). Introduced-or-exposed verdict:
+**Status:** closed 2026-11-30 — fix shape B (idle-mode disk-poll
+fallback, `src/server.rs` `next_event` + `IDLE_WAKE_POLL`) verified at
+lib and live-service level by plan
+[108-bugfix-queue-wake-fallback](../plans/108-bugfix-queue-wake-fallback/bugfix-queue-wake-fallback-plan.md)
+(`server::wake_path_tests`, `tests/live_queue_wake.rs`); shipped in
+v0.69.1. Introduced-or-exposed verdict:
 **introduced** at v0.63.0 (plan 099 Phase 5 cutover) — see Act log.
 Originally raised 2026-11-30 by the consulting session; measured on **knot 0.69.0** against **knot-dispatch skill v2.1.0** (compat "Knot 0.68.0+"); suspected introduced-or-exposed by **plan 099** (v0.63.0, "cutover to direct queueing, retire FileSystemEventDispatcher") — pre-0.63 behaviour not measured, boundary left to the triage pass
 **Raised:** 2026-11-30
@@ -144,6 +147,22 @@ without calling push**; assert the loop wakes (fails today; passes under
 fix A or B).
 
 ## Act log
+
+### 2026-11-30 — Closed (plan 108 completion walk)
+
+Plan 108 ran to completion. Phase 1 added the acceptance-level proof
+the §5 reproduction demanded: `tests/live_queue_wake.rs::live_service_
+delivers_out_of_process_event_write` boots the real service, confirms
+the loop idle through a full fallback cycle, hand-writes the
+`Event`-kind entry, and asserts the full delivery trail (payload in
+the agent prompt, entry drained from `events/`, tie-off written)
+without a restart — red on the pre-fix unbounded wait (3600 s revert
+demo), green with the fix. A companion test pins the fallback scan
+staying quiet with nothing queued; a lib pin confirms the burst
+`poll_window` still resolves before the idle-wake fallback. The
+knot-dispatch manual-delivery section now states the live contract
+(delivery within the 2 s idle-wake window); the "restart required"
+workaround is retired as of the v0.69.1 install.
 
 ### 2026-11-30 — Triage + fix (shape B)
 

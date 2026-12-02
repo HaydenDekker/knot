@@ -4,8 +4,8 @@ description: "Trigger knots into action by creating or touching strand files, di
 license: MIT
 metadata:
   author: Knot Team
-  version: "2.1.0"
-  compatibility: "Knot 0.66.0+"
+  version: "2.2.0"
+  compatibility: "Knot 0.69.1+"
 ---
 
 # Knot Dispatch Skill
@@ -290,7 +290,10 @@ trigger is a **direct queue write** of the entry itself.
    sort, so the `{unix_timestamp_ms}` prefix controls ordering.
 
 3. **Wait for processing** — a running service picks the entry up from
-   the queue; or step it explicitly (`knot step --event ${id}` — see
+   the queue within its idle-wake window (≤ 2 s, Knot 0.69.1+; before
+   that, out-of-process queue writes never woke a live service —
+   ISSUE-004, a restart was required); or step it explicitly
+   (`knot step --event ${id}` — see
    [Stepping](#stepping-knot-step--one-event-then-stop)). The entry is
    removed from `events/` once the run completes (late removal). No
    cleanup step is needed — the queue is transient.
@@ -527,7 +530,7 @@ When asked to step, process one event, or observe a single cycle:
 | `KnotFailed` in the service log | Read the `error=` field of the line. Common causes: missing profile, parse errors, agent crash. |
 | File created but no event at all | The strand directory may not be watched. Check `tie-offs/<rig>/state.json` — is the loom and knot registered? Knot may need a restart to pick up new watches. |
 | `StrandSkipped` in the service log | See the table below. The strand event was queued but the file was not available when processing reached it (filesystem entries only — `Event`-kind entries carry their payload and never skip on a missing file). |
-| Manual `Event`-kind entry written but consumer did not fire | Verify the JSON is valid and the entry loaded (`[startup] loaded N persisted event(s)` or the step's `processing event <id>` line), `kind` is `Event` with a `delivery` object, and `loom_id` / `knot_id` name the **consumer**. An unknown/ambiguous `knot step --event` lists the queued ids on stderr. |
+| Manual `Event`-kind entry written but consumer did not fire | First check the Knot version: before **0.69.1** an out-of-process queue write never woke a live service (ISSUE-004) — upgrade, restart the service, or step it with the service stopped. On 0.69.1+, verify the JSON is valid (`change queue+` in the service log means it loaded), `kind` is `Event` with a `delivery` object, and `loom_id` / `knot_id` name the **consumer**. An unknown/ambiguous `knot step --event` lists the queued ids on stderr. |
 
 ### StrandSkipped — File Vanished Before Processing
 
@@ -609,8 +612,10 @@ The consumer's prompt receives the rendered delivery —
 `original_strand:` line, the payload fields as `- **key**: value`, and
 the body — everything the consumer used to read from a dispatched
 file, delivered from the queue entry instead. The entry is removed
-from `events/` once the run completes; `knot step --event
-9000000000001-hand` steps it by id (service stopped).
+from `events/` once the run completes; a **running** service delivers
+a hand-written entry within its idle-wake window (≤ 2 s, Knot
+0.69.1+), and `knot step --event 9000000000001-hand` steps it by id
+(service stopped).
 
 ---
 
