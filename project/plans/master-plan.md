@@ -1,6 +1,7 @@
 # Master Plan — Project Index
 
-> **Last Updated:** 2026-11-20 (plan 107 complete — Frozen System-Prompt Artifacts Are Opt-In shipped in v0.69.0: the per-session prompt artifacts (0.66.0's `tie-offs/<rig>/system-prompts/`) are disabled by default; the new rig-config key `system-prompt-artifact-dir` opts in, to a directory outside the tie-off tree; absent key → adapters inline-compose the identical prompt (the pre-existing fallback path); the legacy dir fires a one-time `retired-layout` note at startup; skills migrated (`knot-update` 1.35.0, `knot-create` 5.14.0, `knot-template` 3.3.0))
+> **Last Updated:** 2026-11-30 (plan 108 drafted — Bounded Idle Wake (ISSUE-004 rectification): a live service must deliver out-of-process manual queue writes within `IDLE_WAKE_POLL` (2 s) — the idle pipeline wait gets a disk-poll fallback; the `Notify` fast path and burst semantics unchanged; regression + live-pipeline acceptance tests; PATCH → v0.69.1)
+> **Prior:** 2026-11-20 (plan 107 complete — Frozen System-Prompt Artifacts Are Opt-In shipped in v0.69.0: the per-session prompt artifacts (0.66.0's `tie-offs/<rig>/system-prompts/`) are disabled by default; the new rig-config key `system-prompt-artifact-dir` opts in, to a directory outside the tie-off tree; absent key → adapters inline-compose the identical prompt (the pre-existing fallback path); the legacy dir fires a one-time `retired-layout` note at startup; skills migrated (`knot-update` 1.35.0, `knot-create` 5.14.0, `knot-template` 3.3.0))
 > **Prior:** 2026-11-17 (plan 106 complete — Explicit CLI Command Grammar shipped in v0.68.0: bare `knot` prints help; named rigs must exist (`knot status` refuses, writes nothing); `knot init` is the single narrated creation act (path hygiene enforced); `step --rig` validated; `./name` escape hatch; skills migrated (`knot-start` 1.3.0, `knot-init` 4.16.0, `knot-update` 1.34.0); closes ISSUE-003)
 > **Prior:** 2026-11-17 (plan 106 drafted — Explicit CLI Command Grammar: bare `knot` prints help; named rigs must exist (`knot status` refuses instead of bootstrapping a rogue rig); `knot init` becomes the single creation act; `step --rig` validated; breaking → v0.68.0; owner ruling on ISSUE-003)
 > **Prior:** 2026-11-16 (plan 105 complete — Explicit Per-Session Skill Assignment shipped in v0.67.0: a `skills:` list at three surfaces (rig config — the project-local per-project supply, profile frontmatter, knot frontmatter), per-session union/de-dup resolution delivered as explicit `--skill` flags, additive default (empty declaration = full discovery, zero migration) + opt-in `skills-mode: exclusive` narrowing; fully dynamic (lists + files re-read per new session, no restart); visible never-vacuous diagnostics; engine-only, the engine names no architecture; docs + skill updates deployed; harness ISSUE-006)
@@ -62,6 +63,7 @@ Rationale: Once a plan has been complete for a significant period, its status in
 
 | # | Plan | Status | Created |
 |---|------|--------|---------|
+| 108 | [Bounded Idle Wake — live service delivers out-of-process queue writes (ISSUE-004: disk-poll fallback on the pipeline idle wait; `Notify` fast path + burst semantics unchanged; PATCH → v0.69.1)](108-bugfix-queue-wake-fallback/bugfix-queue-wake-fallback-plan.md) | ⬜ Planned (2026-11-30) | 2026-11-30 |
 | 107 | [Frozen System-Prompt Artifacts Are Opt-In — the rig-config `system-prompt-artifact-dir` key (absent → adapters inline-compose the identical prompt; the legacy `tie-offs/<rig>/system-prompts/` fires a retired-layout note; breaking → v0.69.0)](107-system-prompt-artifact-dir/system-prompt-artifact-dir-plan.md) | ✅ Complete (2026-11-20, v0.69.0) | 2026-11-20 |
 | 106 | [Explicit CLI Command Grammar — bare `knot` helps, named rigs must exist, `init` owns creation (validates `Named` discovery; `step --rig` closed; path hygiene; breaking → v0.68.0)](106-explicit-cli-command-grammar/explicit-cli-command-grammar-plan.md) | ✅ Complete (2026-11-17, v0.68.0) — closes ISSUE-003 | 2026-11-17 |
 | 105 | [Explicit Per-Session Skill Assignment — the skill-supply seam (a `skills:` list at rig-config / profile / knot frontmatter; per-session `--skill` composition, additive default + exclusive mode; engine-only, no rig-content changes)](105-project-skill-import-mapping/project-skill-import-mapping-plan.md) | ✅ Complete (2026-11-16, v0.67.0) | 2026-11-16 |
@@ -90,6 +92,13 @@ Rationale: Once a plan has been complete for a significant period, its status in
 ---
 
 _Overview sections for active and recently completed plans go here._
+
+### 108. Bounded Idle Wake — Live Service Delivers Out-of-Process Queue Writes
+
+- **Status:** ⬜ Planned — 2026-11-30 (plan authored)
+- **Where it is:** Draft — awaiting activation (engine fix + lib regression tests authored ahead, see plan Notes)
+- **Where it's going:** all phases green (wake fix verified, live-pipeline acceptance test, records + knot-dispatch aligned) + full-suite close-out → PATCH v0.69.1 → ✅ Complete; closes ISSUE-004
+- **Plan:** [108-bugfix-queue-wake-fallback/bugfix-queue-wake-fallback-plan.md](108-bugfix-queue-wake-fallback/bugfix-queue-wake-fallback-plan.md)
 
 ### 98. Knot Lint — Static Rig Consistency Audit, with the Behaviour-in-Skill Rule
 
