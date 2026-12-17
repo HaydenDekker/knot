@@ -1,6 +1,23 @@
 {
   "generated_by": "project-issues 1.0.0",
   "issues": {
+    "knot/capability/knot-init-rig-specific-skill-install": {
+      "ci": "knot",
+      "closed_at": null,
+      "coverage": "change surface is the knot-init skill (and knot-create if it shares the act): a declaration intake at invocation time + the installation act (rig-config skills: write, optional rig-local vendoring, resolve-check before write). The supply seam itself (engine 0.67.0+) is NOT in scope — it works; this is the skill-layer act on top of it. Out of scope: the rig-specific skill's own content (harness-side, ISSUE-020's rig plan)",
+      "evidence": null,
+      "first_seen": "2026-12-17T23:16:12Z",
+      "key": "knot/capability/knot-init-rig-specific-skill-install",
+      "last_seen": "2026-12-17T23:16:12Z",
+      "migrated_from": null,
+      "occurrences": 1,
+      "route": "architecture",
+      "source": "harness ISSUE-020 discussion (owner, 2026-12-17): a rig-specific software-factory-rig skill defining how our rig is designed to behave needs a home; the seam exists (docs/concepts.md Skill Assignment) but knot-init v4.16.0 has no rig-skill intake act — measured: knot-init's only skill act is the global knot-namespace deploy (step 4a); no skills: writing, no resolution check on user-declared paths",
+      "status": "open",
+      "tis": null,
+      "title": "knot-init cannot install rig-specific skills: at invocation time the user cannot declare which skills this rig is to use, and knot-init has no act for rig-side skill installation. The supply seam exists (Knot 0.67.0+: skills: in .workspace-agent-config.yaml / profile / knot frontmatter, additive by default, dynamically re-read) but the only installation knot-init performs is the global knot-namespace deploy (scripts/deploy-skills.sh, step 4a) — a project that wants its own behaviour skills imported at init time must hand-edit rig config or rig content afterwards, with no declared-skill intake, no validation that declared paths resolve, and no rig-local copy act. Requested: knot-init asks the user (or reads a declaration) for the rig's skills at invocation time and performs the installation act — writing the skills: declarations (and optionally vendoring the skills rig-side so the rig is self-describing) — so a rig is born declaring its own methodology",
+      "tracked_by": null
+    },
     "knot/scope/plan-017-knot-skill-landings": {
       "ci": "knot",
       "closed_at": null,
@@ -19,7 +36,7 @@
       "tracked_by": null
     }
   },
-  "ledger_digest": "fc614022a26a4540",
-  "rows": 1,
+  "ledger_digest": "4464aeab0ce4cf5f",
+  "rows": 2,
   "v": 1
 }
